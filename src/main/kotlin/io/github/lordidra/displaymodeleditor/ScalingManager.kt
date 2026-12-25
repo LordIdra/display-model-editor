@@ -104,7 +104,11 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         }, 0L, UPDATE_PERIOD_TICKS)
     }
 
-    fun onRightClick(player: Player, occlusionDistance: Double? = null): Boolean {
+    fun onRightClick(
+        player: Player,
+        occlusionDistance: Double? = null,
+        creatorBlockInteraction: Boolean = occlusionDistance != null
+    ): Boolean {
         val eye = player.eyeLocation
         val current = sessions[player.uniqueId]
         if (current?.active != null) {
@@ -157,16 +161,18 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             }
         }
 
+        val suppressCreatorClick = current != null && creatorBlockInteraction &&
+            findScalingAxisHit(current, ray) != null
         val displayHit = DisplayRaycast.raycastDisplays(
             player.world,
             eye,
             eye.direction,
             REACH
-        ) ?: return false
+        ) ?: return suppressCreatorClick
         if (occlusionDistance != null &&
             displayHit.position.distanceSquared(eye.toVector()) > occlusionDistance * occlusionDistance
-        ) return false
-        val display = displayHit.display ?: return false
+        ) return suppressCreatorClick
+        val display = displayHit.display ?: return suppressCreatorClick
         if (current == null || current.targetId != display.uniqueId) {
             clear(player.uniqueId)
             createSession(player, display)
@@ -908,7 +914,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         return true
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onMove(event: PlayerMoveEvent) {
         if (event is PlayerTeleportEvent) return
         val eye = event.to.clone().add(0.0, event.player.eyeHeight, 0.0)
@@ -948,12 +954,12 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             rejectGlobal(session, display, active, eye)
             return
         }
-        val frame = active.frame
-        val axisVector = active.axisVector
+        val frame = computeFrame(display, active.frame.mode)
+        val axisVector = frame.directions[active.axis]
         val basis = cameraBasis(eye)
         val ray = cursorRay(eye)
-        val scalar = startingScalar(ray, frame.center, basis, axisVector)
-        if (scalar == null) {
+        val scalar = axisVector?.let { startingScalar(ray, frame.center, basis, it) }
+        if (axisVector == null || scalar == null) {
             stopActive(session)
             session.hoveredAxis = null
             updateAxes(session)

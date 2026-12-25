@@ -174,10 +174,12 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
                     DisplayModelEditor.temporaryDisplayManager.track(player, indicator)
                     indicators[player.uniqueId] = Indicator(indicator, tool.currentType())
                 } else {
-                    current.display.teleport(originLocation)
-                    current.display.setTransformationMatrix(
-                        DisplayFactory.transformation(current.type, player, targetLocation, originLocation)
-                    )
+                    if (current.display.location != originLocation) current.display.teleport(originLocation)
+                    val matrix = DisplayFactory.transformation(current.type, player, targetLocation, originLocation)
+                    val currentMatrix = DisplayRaycast.transformationMatrix(current.display)
+                    if (!TransformationUpdates.matricesEqual(currentMatrix, matrix)) {
+                        current.display.setTransformationMatrix(matrix)
+                    }
                 }
             }
         }

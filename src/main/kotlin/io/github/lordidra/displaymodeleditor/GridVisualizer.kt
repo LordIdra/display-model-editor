@@ -76,12 +76,15 @@ class GridVisualizer(private val player: Player) {
             Axis.Y -> Vector3f(ARM_THICKNESS, ARM_LENGTH, ARM_THICKNESS)
             Axis.Z -> Vector3f(ARM_THICKNESS, ARM_THICKNESS, ARM_LENGTH)
         }
-        item.teleport(frame.originLocation())
-        item.transformation = Transformation(
-            Vector3f(center).sub(frame.origin),
-            AxisAngle4f(rotation),
-            scale,
-            AxisAngle4f()
+        TransformationUpdates.writeDisplay(
+            item,
+            frame.originLocation(),
+            Transformation(
+                Vector3f(center).sub(frame.origin),
+                AxisAngle4f(rotation),
+                scale,
+                AxisAngle4f()
+            )
         )
     }
 

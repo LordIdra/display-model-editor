@@ -91,7 +91,11 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         }, 0L, UPDATE_PERIOD_TICKS)
     }
 
-    fun onRightClick(player: Player, occlusionDistance: Double? = null): Boolean {
+    fun onRightClick(
+        player: Player,
+        occlusionDistance: Double? = null,
+        creatorBlockInteraction: Boolean = occlusionDistance != null
+    ): Boolean {
         val current = sessions[player.uniqueId]
         if (current?.active != null) {
             stopActive(current)
@@ -139,17 +143,19 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             }
         }
 
+        val suppressCreatorClick = current != null && creatorBlockInteraction &&
+            findAxisHit(current, ray) != null
         val displayHit = DisplayRaycast.raycastDisplays(
             player.world,
             eye,
             eye.direction,
             REACH
-        ) ?: return false
+        ) ?: return suppressCreatorClick
         if (occlusionDistance != null &&
             displayHit.position.distanceSquared(eye.toVector()) >
             occlusionDistance * occlusionDistance
-        ) return false
-        val display = displayHit.display ?: return false
+        ) return suppressCreatorClick
+        val display = displayHit.display ?: return suppressCreatorClick
         if (current == null || current.targetId != display.uniqueId) {
             clear(player.uniqueId)
             createSession(player, display)
