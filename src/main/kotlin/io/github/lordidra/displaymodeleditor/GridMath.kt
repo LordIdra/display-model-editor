@@ -155,13 +155,19 @@ object GridMath {
         return frame.gridToWorld(gridPoint)
     }
 
-    /** Snaps a nonzero scale; rounded zero, nonfinite, and sign-changing results use [component]. */
+    /** Snaps valid nonzero scales to a nonzero same-sign grid value; invalid input is returned unchanged. */
     @JvmStatic
     fun snapScale(component: Float, size: Float): Float {
-        require(component.isFinite() && component != 0.0f) { "Scale component must be finite and non-zero" }
+        if (!component.isFinite() || component == 0.0f || !size.isFinite() || size <= 0.0f) {
+            return component
+        }
         val snapped = snapScalar(component, size)
         val sameSign = (snapped < 0.0f) == (component < 0.0f)
-        return if (snapped.isFinite() && snapped != 0.0f && sameSign) snapped else component
+        if (snapped.isFinite() && snapped != 0.0f && sameSign) return snapped
+        if (!snapped.isFinite()) {
+            return if (component < 0.0f) -Float.MAX_VALUE else Float.MAX_VALUE
+        }
+        return if (component < 0.0f) -size else size
     }
 
     private fun invertedBasis(x: Vector3f, y: Vector3f, z: Vector3f): Matrix4f {
