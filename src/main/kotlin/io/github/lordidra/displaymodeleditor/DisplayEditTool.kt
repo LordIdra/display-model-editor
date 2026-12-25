@@ -19,9 +19,11 @@ import org.bukkit.inventory.ItemStack
 
 abstract class DisplayEditTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemHandler {
     override fun onInteract(event: PlayerInteractEvent, priority: EventPriority) {
-        if (priority != EventPriority.NORMAL || !event.action.isRightClick || event.hand != EquipmentSlot.HAND) return
+        if (priority != EventPriority.NORMAL || event.hand != EquipmentSlot.HAND) return
+        val leftClick = event.action.isLeftClick
+        if (!leftClick && !event.action.isRightClick) return
         val display = DisplayRaycast.raycast(event.player)?.display ?: return
-        if (event.player.isSneaking) {
+        if (!leftClick && event.player.isSneaking) {
             event.setUseItemInHand(Event.Result.DENY)
             event.setUseInteractedBlock(Event.Result.DENY)
             DisplayModelEditor.selectionManager.tunnel(event.player, display)
@@ -35,12 +37,18 @@ abstract class DisplayEditTool(stack: ItemStack) : RebarItem(stack), InteractReb
         event.setUseItemInHand(Event.Result.DENY)
         event.setUseInteractedBlock(Event.Result.DENY)
         DisplayModelEditor.selectionManager.select(event.player, display)
-        openMenu(event.player, display)
+        if (leftClick) {
+            onLeftClick(event.player, display)
+        } else {
+            onRightClick(event.player, display)
+        }
     }
 
     open fun canEdit(display: Display): Boolean = true
 
-    abstract fun openMenu(player: Player, display: Display)
+    open fun onLeftClick(player: Player, display: Display) {}
+
+    open fun onRightClick(player: Player, display: Display) {}
 
     companion object : Listener {
         fun tunnelingInstructions(): List<String> = listOf(

@@ -2,8 +2,6 @@ package io.github.lordidra.displaymodeleditor
 
 import io.github.pylonmc.rebar.i18n.PlayerTranslationHandler
 import net.kyori.adventure.text.Component
-import org.bukkit.entity.Display
-import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.EventPriority
 import org.bukkit.event.player.PlayerInteractEvent
@@ -39,8 +37,6 @@ class TranslateTool(stack: ItemStack) : DisplayEditTool(stack) {
         event.setUseInteractedBlock(Event.Result.DENY)
         DisplayModelEditor.translationManager.onRightClick(event.player)
     }
-
-    override fun openMenu(player: Player, display: Display) {}
 
     fun currentMode(): TranslationMode = mode
 
