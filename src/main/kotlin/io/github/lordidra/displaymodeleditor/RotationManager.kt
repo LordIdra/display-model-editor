@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.event.player.PlayerTeleportEvent
+import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.event.server.PluginDisableEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.java.JavaPlugin
@@ -67,7 +68,11 @@ private data class ActiveRotation(
     var previousFromDirection: Boolean,
     var accumulatedAngle: Float,
     var lastSnappedAngle: Float,
-    var appliedAngle: Float = 0.0f
+    var smoothBaseAngle: Float,
+    var snapBaseAngle: Float,
+    var smooth: Boolean,
+    var appliedAngle: Float = 0.0f,
+    var snapPending: Boolean = false
 )
 
 private data class RotationSession(
@@ -75,7 +80,8 @@ private data class RotationSession(
     val targetId: UUID,
     val origin: Location,
     val axes: MutableMap<RotateAxis, ItemDisplay> = mutableMapOf(),
-    val points: MutableList<ItemDisplay> = mutableListOf()
+    val points: MutableList<ItemDisplay> = mutableListOf(),
+    val connectors: MutableList<ItemDisplay> = mutableListOf()
 ) {
     var hoveredAxis: RotateAxis? = null
     var active: ActiveRotation? = null
@@ -115,7 +121,8 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
                 val basis = rotationBasis(axisVector)
                 val referenceAngle = rotationReferenceAngle(hit.axis, axisVector, matrix, mode, basis)
                 val startAngle = rayRotationAngle(ray, center, axisVector, basis) ?: return true
-                val absoluteStartAngle = startAngle.value - referenceAngle
+                val absoluteStartAngle = normalizeAngle(startAngle.value - referenceAngle)
+                val smooth = player.isSneaking
                 current.active = ActiveRotation(
                     axis = hit.axis,
                     axisSign = hit.sign,
@@ -131,7 +138,10 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
                     previousAngle = startAngle.value,
                     previousFromDirection = startAngle.fromDirection,
                     accumulatedAngle = absoluteStartAngle,
-                    lastSnappedAngle = snapAngle(absoluteStartAngle)
+                    lastSnappedAngle = snapAngle(absoluteStartAngle),
+                    smoothBaseAngle = absoluteStartAngle,
+                    snapBaseAngle = 0.0f,
+                    smooth = smooth
                 )
                 current.hoveredAxis = hit.axis
                 updateAxes(current)
@@ -294,18 +304,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
     private fun updatePoints(session: RotationSession) {
         val active = session.active ?: return
         val display = targetDisplay(session) ?: return
-        if (session.points.isEmpty()) {
-            repeat(POINT_COUNT) {
-                val point = DisplayModelEditor.temporaryDisplayManager.spawn(
-                    session.player,
-                    session.origin,
-                    ItemStack(active.axis.material)
-                )
-                point.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
-                point.brightness = Display.Brightness(ACTIVE_BRIGHTNESS, ACTIVE_BRIGHTNESS)
-                session.points.add(point)
-            }
-        }
+        ensureRingPool(session, active)
         val matrix = DisplayRaycast.transformationMatrix(display)
         val bounds = DisplayRaycast.bounds(display)
         val radius = axisLength(matrix, bounds)
@@ -315,12 +314,10 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
             session.origin.y.toFloat(),
             session.origin.z.toFloat()
         )
+        val ringPoints = Array(POINT_COUNT) { index -> rotationRingPoint(active, index, radius) }
+        val selectedPoint = selectedPointIndex(active)
         session.points.forEachIndexed { index, item ->
-            val angle = active.referenceAngle + index * ANGLE_STEP
-            val offset = Vector3f(active.basis.u).mul(cos(angle.toDouble()).toFloat())
-                .add(Vector3f(active.basis.v).mul(sin(angle.toDouble()).toFloat()))
-                .mul(radius)
-            val point = Vector3f(active.center).add(offset)
+            val point = ringPoints[index]
             item.teleport(session.origin)
             item.transformation = Transformation(
                 Vector3f(point).sub(origin),
@@ -328,19 +325,93 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
                 Vector3f(pointSize),
                 AxisAngle4f()
             )
+            val brightness = if (index == selectedPoint) ACTIVE_BRIGHTNESS else RING_BRIGHTNESS
+            item.brightness = Display.Brightness(brightness, brightness)
+        }
+        session.connectors.forEachIndexed { index, item ->
+            updateConnector(
+                session,
+                item,
+                ringPoints[index],
+                ringPoints[(index + 1) % POINT_COUNT],
+                origin,
+                pointSize
+            )
         }
     }
 
-    private fun removePoints(session: RotationSession) {
+    private fun ensureRingPool(session: RotationSession, active: ActiveRotation) {
+        while (session.points.size < POINT_COUNT) {
+            session.points.add(spawnRingDisplay(session, active))
+        }
+        while (session.connectors.size < POINT_COUNT) {
+            session.connectors.add(spawnRingDisplay(session, active))
+        }
+    }
+
+    private fun spawnRingDisplay(session: RotationSession, active: ActiveRotation): ItemDisplay {
+        val item = DisplayModelEditor.temporaryDisplayManager.spawn(
+            session.player,
+            session.origin,
+            ItemStack(active.axis.material)
+        )
+        item.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+        item.brightness = Display.Brightness(RING_BRIGHTNESS, RING_BRIGHTNESS)
+        return item
+    }
+
+    private fun rotationRingPoint(active: ActiveRotation, index: Int, radius: Float): Vector3f {
+        val angle = active.referenceAngle + index * ANGLE_STEP
+        val offset = Vector3f(active.basis.u).mul(cos(angle.toDouble()).toFloat())
+            .add(Vector3f(active.basis.v).mul(sin(angle.toDouble()).toFloat()))
+            .mul(radius)
+        return Vector3f(active.center).add(offset)
+    }
+
+    private fun selectedPointIndex(active: ActiveRotation): Int {
+        val normalizedAngle = (active.accumulatedAngle % FULL_TURN + FULL_TURN) % FULL_TURN
+        val index = round(normalizedAngle / ANGLE_STEP).toInt()
+        return ((index % POINT_COUNT) + POINT_COUNT) % POINT_COUNT
+    }
+
+    private fun updateConnector(
+        session: RotationSession,
+        item: ItemDisplay,
+        start: Vector3f,
+        end: Vector3f,
+        origin: Vector3f,
+        thickness: Float
+    ) {
+        item.brightness = Display.Brightness(RING_BRIGHTNESS, RING_BRIGHTNESS)
+        val direction = Vector3f(end).sub(start)
+        val length = direction.length()
+        if (length < AXIS_EPSILON || !length.isFinite()) return
+        direction.normalize()
+        val midpoint = Vector3f(start).add(end).mul(0.5f)
+        val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction)
+        item.teleport(session.origin)
+        item.transformation = Transformation(
+            midpoint.sub(origin),
+            AxisAngle4f(rotation),
+            Vector3f(thickness, length * 4.0f, thickness),
+            AxisAngle4f()
+        )
+    }
+
+    private fun removeRing(session: RotationSession) {
         session.points.forEach { point ->
             DisplayModelEditor.temporaryDisplayManager.remove(session.player, point)
         }
+        session.connectors.forEach { connector ->
+            DisplayModelEditor.temporaryDisplayManager.remove(session.player, connector)
+        }
         session.points.clear()
+        session.connectors.clear()
     }
 
     private fun stopActive(session: RotationSession) {
         session.active = null
-        removePoints(session)
+        removeRing(session)
     }
 
     private fun localBoundsCenter(display: Display): Vector3f {
@@ -544,7 +615,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         session.axes.values.forEach { display ->
             DisplayModelEditor.temporaryDisplayManager.remove(session.player, display)
         }
-        removePoints(session)
+        removeRing(session)
     }
 
     private fun rotateActive(player: Player, eye: Location) {
@@ -557,7 +628,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         val display = targetDisplay(session) ?: return
         val matrix = DisplayRaycast.transformationMatrix(display)
         if (!matricesEqual(matrix, active.expectedMatrix)) {
-            rebaseActive(session, display, eye)
+            rebaseActive(session, display, eye, snapPending = active.snapPending)
         } else {
             val angle = rayRotationAngle(cursorRay(eye), active.center, active.axisVector, active.basis)
             if (angle == null) {
@@ -566,12 +637,11 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
                 val previous = active.previousAngle
                 val sourceChanged = active.previousFromDirection != angle.fromDirection
                 if (previous == null || sourceChanged) {
-                    rebaseActive(session, display, eye, angle)
+                    rebaseActive(session, display, eye, angle, snapPending = active.snapPending)
                 } else {
-                    val rawDelta = angle.value - previous
-                    val delta = atan2(sin(rawDelta.toDouble()), cos(rawDelta.toDouble())).toFloat()
+                    val delta = normalizeAngle(angle.value - previous)
                     if (abs(delta) > MAX_ANGLE_DELTA) {
-                        rebaseActive(session, display, eye, angle)
+                        rebaseActive(session, display, eye, angle, snapPending = active.snapPending)
                     } else {
                         active.previousAngle = angle.value
                         active.previousFromDirection = angle.fromDirection
@@ -589,7 +659,9 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         session: RotationSession,
         display: Display,
         eye: Location,
-        angle: RotationAngle? = null
+        angle: RotationAngle? = null,
+        smooth: Boolean? = null,
+        snapPending: Boolean = false
     ) {
         val active = session.active ?: return
         val matrix = DisplayRaycast.transformationMatrix(display)
@@ -602,8 +674,12 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         val basis = rotationBasis(axisVector)
         val referenceAngle = rotationReferenceAngle(active.axis, axisVector, matrix, active.mode, basis)
         val cursorAngle = angle ?: rayRotationAngle(cursorRay(eye), center, axisVector, basis)
-        val startAngle = cursorAngle?.value ?: referenceAngle
-        val absoluteStartAngle = startAngle - referenceAngle
+        val absoluteStartAngle = cursorAngle?.let {
+            normalizeAngle(it.value - referenceAngle)
+        } ?: normalizeAngle(active.accumulatedAngle)
+        val isSmooth = smooth ?: active.smooth
+        val snappedStartAngle = snapAngle(absoluteStartAngle)
+        val carriedSnapBaseAngle = normalizeAngle(active.snapBaseAngle + active.appliedAngle)
         val transformation = display.transformation
         session.active = ActiveRotation(
             axis = active.axis,
@@ -620,7 +696,11 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
             previousAngle = cursorAngle?.value,
             previousFromDirection = cursorAngle?.fromDirection ?: active.previousFromDirection,
             accumulatedAngle = absoluteStartAngle,
-            lastSnappedAngle = snapAngle(absoluteStartAngle)
+            lastSnappedAngle = snappedStartAngle,
+            smoothBaseAngle = absoluteStartAngle,
+            snapBaseAngle = carriedSnapBaseAngle,
+            smooth = isSmooth,
+            snapPending = snapPending && !isSmooth
         )
     }
 
@@ -635,6 +715,9 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
 
     private fun snapAngle(angle: Float): Float = round(angle / ANGLE_STEP) * ANGLE_STEP
 
+    private fun normalizeAngle(angle: Float): Float =
+        atan2(sin(angle.toDouble()), cos(angle.toDouble())).toFloat()
+
     private fun acceptDelta(
         session: RotationSession,
         display: Display,
@@ -642,21 +725,39 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         delta: Float
     ) {
         var accumulated = active.accumulatedAngle + delta
-        var snapped = snapAngle(accumulated)
+        var applied = active.appliedAngle
+        var smoothBase = active.smoothBaseAngle
+        var snapBase = active.snapBaseAngle
+        var lastSnapped = active.lastSnappedAngle
         val turns = floor((accumulated + HALF_TURN).toDouble() / FULL_TURN).toInt()
         if (turns != 0) {
             val wrap = turns * FULL_TURN
             accumulated -= wrap
-            snapped -= wrap
-            active.appliedAngle -= wrap
-            active.lastSnappedAngle -= wrap
+            applied -= wrap
+            smoothBase -= wrap
+            snapBase -= wrap
+            lastSnapped -= wrap
         }
+        val snapped = snapAngle(accumulated)
+        val target = if (active.smooth) accumulated - smoothBase else snapped - snapBase
+        val targetDelta = normalizeAngle(target - applied)
+        val ringChanged = abs(normalizeAngle(snapped - lastSnapped)) > ANGLE_EPSILON
         active.accumulatedAngle = accumulated
-        if (snapped != active.lastSnappedAngle) {
-            applyRotation(session, display, active, snapped)
-            active.appliedAngle = snapped
+        active.appliedAngle = applied
+        active.smoothBaseAngle = smoothBase
+        active.snapBaseAngle = snapBase
+        active.lastSnappedAngle = lastSnapped
+        if (!active.smooth && !active.snapPending && !ringChanged) {
             active.lastSnappedAngle = snapped
+            return
         }
+        if (abs(targetDelta) > ANGLE_EPSILON) {
+            val nextApplied = applied + targetDelta
+            applyRotation(session, display, active, nextApplied)
+            active.appliedAngle = nextApplied
+        }
+        active.lastSnappedAngle = snapped
+        active.snapPending = false
     }
 
     /** Applies Q*L and compensates translation so the transformed local bounds center stays fixed. */
@@ -691,6 +792,27 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         if (event is PlayerTeleportEvent) return
         val eye = event.to.clone().add(0.0, event.player.eyeHeight, 0.0)
         rotateActive(event.player, eye)
+    }
+
+    @EventHandler
+    fun onToggleSneak(event: PlayerToggleSneakEvent) {
+        val session = sessions[event.player.uniqueId] ?: return
+        if (session.active == null) return
+        if (!validSession(session)) {
+            clear(event.player.uniqueId)
+            return
+        }
+        val display = targetDisplay(session) ?: return
+        rebaseActive(
+            session,
+            display,
+            event.player.eyeLocation,
+            smooth = event.isSneaking,
+            snapPending = !event.isSneaking
+        )
+        updateAxes(session)
+        updatePoints(session)
+        updateOccluders(session)
     }
 
     @EventHandler
@@ -751,9 +873,11 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         private const val ANGLE_RADIUS_EPSILON = 0.001f
         private const val AXIS_EPSILON = 0.000001f
         private const val MAX_ANGLE_DELTA = 1.0471976f
+        private const val ANGLE_EPSILON = 0.0001f
         private const val AXIS_HIT_RADIUS = 0.12f
         private const val DEFAULT_BRIGHTNESS = 5
         private const val HOVER_BRIGHTNESS = 10
+        private const val RING_BRIGHTNESS = 10
         private const val ACTIVE_BRIGHTNESS = 15
         private const val OCCLUDER_STEP = 0.1f
         private const val UPDATE_PERIOD_TICKS = 2L
