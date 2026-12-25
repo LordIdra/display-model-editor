@@ -2,7 +2,6 @@ package io.github.lordidra.displaymodeleditor
 
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
-import org.bukkit.Material
 import org.bukkit.entity.Display
 import org.bukkit.entity.Player
 import java.util.UUID
@@ -15,8 +14,7 @@ class BrightnessInputWindow(private val displayId: UUID) {
             initialText = initialBrightness,
             title = Component.translatable("displaymodeleditor.gui.brightness"),
             validator = { value -> value.toIntOrNull()?.let { it in 0..15 } == true },
-            confirmMaterial = Material.RED_CONCRETE,
-            invalidMessage = Component.translatable("displaymodeleditor.gui.brightness_invalid"),
+            invalidMessage = Component.translatable("displaymodeleditor.gui.invalid_value"),
             onConfirm = { menuPlayer, value ->
                 val target = Bukkit.getEntity(displayId) as? Display ?: return@AnvilInputWindow
                 val brightness = value.toInt()

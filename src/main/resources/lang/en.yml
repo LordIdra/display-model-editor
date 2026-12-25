@@ -43,6 +43,7 @@ gui:
   import_read_failed: "Imported '%modelName%' version %version%, but could not read its snapshot name: %reason%."
   none: "None"
   confirm: "Confirm"
+  invalid_value: "Invalid value"
   brightness_invalid: "Brightness must be a whole number between 0 and 15"
   brightness: "Brightness"
   edit_text: "Edit text"
