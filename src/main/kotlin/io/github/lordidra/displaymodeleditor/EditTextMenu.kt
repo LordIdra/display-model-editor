@@ -4,6 +4,7 @@ import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import io.github.pylonmc.rebar.util.gui.GuiItems
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
+import org.bukkit.DyeColor
 import org.bukkit.Material
 import org.bukkit.entity.Display
 import org.bukkit.entity.Player
@@ -20,11 +21,12 @@ class EditTextMenu(private val displayId: UUID) {
     fun open(player: Player) {
         if (textDisplay() == null) return
         val gui = Gui.builder()
-            .setStructure("# # E A B # # # #")
+            .setStructure("# # E A B C # # #")
             .addIngredient('#', GuiItems.background())
             .addIngredient('E', EditTextButton())
             .addIngredient('A', AlignmentButton())
             .addIngredient('B', BillboardButton())
+            .addIngredient('C', BackgroundColorButton())
             .build()
         Window.builder()
             .setUpperGui(gui)
@@ -97,6 +99,42 @@ class EditTextMenu(private val displayId: UUID) {
             val display = textDisplay() ?: return
             val billboards = Display.Billboard.entries
             display.setBillboard(billboards[(display.billboard.ordinal + 1) % billboards.size])
+            notifyWindows()
+        }
+    }
+
+    private inner class BackgroundColorButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider {
+            val display = textDisplay()
+            val builder = ItemStackBuilder.of(if (display == null) Material.BARRIER else Material.PAINTING)
+                .name(Component.text("Background color"))
+            if (display != null) {
+                val current = display.backgroundColor?.let { color ->
+                    DyeColor.getByColor(color)?.let { ModeLore.label(it.name) } ?: "Custom"
+                } ?: "None"
+                builder.clearLore().lore(
+                    ModeLore.of(
+                        "displaymodeleditor.lore.background.description",
+                        listOf(
+                            "displaymodeleditor.lore.background.pick",
+                            "displaymodeleditor.lore.background.clear"
+                        ),
+                        listOf(current),
+                        current
+                    )
+                )
+            }
+            return builder
+        }
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) {
+            val display = textDisplay() ?: return
+            if (clickType == ClickType.RIGHT) {
+                TextBackgroundColorWindow(displayId).open(player)
+                return
+            }
+            if (clickType != ClickType.LEFT) return
+            display.setBackgroundColor(null)
             notifyWindows()
         }
     }

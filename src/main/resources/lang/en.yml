@@ -50,6 +50,10 @@ lore:
   billboard:
     description: "<arrow> Change how the text faces players"
     cycle: "<arrow> <insn>Click</insn> to cycle billboard mode"
+  background:
+    description: "<arrow> Change the text background color"
+    pick: "<arrow> <insn>Right click</insn> to choose a color"
+    clear: "<arrow> <insn>Left click</insn> to clear the background"
 
 guide:
   page:
