@@ -5,6 +5,7 @@ public object DisplayHolderNaming {
     public const val INTERNAL_PREFIX: String = "display_"
     public const val MAX_LABEL_CHARS: Int = 64
     private val FALLBACK = Regex("display_([1-9][0-9]*)")
+    private val LEGACY_UUID = Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
     public val KEY_ORDER: Comparator<String> = Comparator { first, second ->
         val firstFallback = fallbackNumber(first)
@@ -20,6 +21,8 @@ public object DisplayHolderNaming {
 
     public fun isInternalKey(key: String): Boolean = key.startsWith(INTERNAL_PREFIX)
 
+    public fun isLegacyUnlabelledKey(key: String): Boolean = isInternalKey(key) || LEGACY_UUID.matches(key)
+
     public fun fallbackNumber(key: String): Int? {
         if (!isInternalKey(key)) return null
         val match = FALLBACK.matchEntire(key) ?: return null
@@ -28,11 +31,12 @@ public object DisplayHolderNaming {
 
     public fun isValidLabel(label: String): Boolean =
         label.isNotEmpty() && label.length <= MAX_LABEL_CHARS && label == label.trim() &&
-            label.hasValidUnicode() && label.none { it.isISOControl() } && !isInternalKey(label)
+            label.hasValidUnicode() && label.none { it.isISOControl() } &&
+            !isLegacyUnlabelledKey(label)
 
     public fun requireValidLabel(label: String) {
         require(isValidLabel(label)) {
-            "Labels must be trimmed, non-blank, at most 64 characters, contain no controls, and not start with display_"
+            "Labels must be trimmed, non-blank, at most 64 characters, contain no controls, and not be reserved or legacy keys"
         }
     }
 
@@ -46,15 +50,15 @@ public object DisplayHolderNaming {
     }
 
     /**
-     * Preserves custom and valid display_N keys. Legacy display_* keys are sorted lexically and assigned
-     * the smallest unused display_N keys, making capture deterministic and repeated capture idempotent.
+     * Preserves custom and valid display_N keys. Legacy display_* and UUID keys are sorted lexically and
+     * assigned the smallest unused display_N keys, making capture deterministic and repeated capture idempotent.
      */
     public fun canonicalKeys(keys: Collection<String>): Map<String, String> {
         require(keys.size == keys.toSet().size) { "Duplicate holder keys" }
-        keys.filterNot(::isInternalKey).forEach(::requireValidLabel)
+        keys.filterNot(::isLegacyUnlabelledKey).forEach(::requireValidLabel)
         val result = mutableMapOf<String, String>()
         val used = mutableSetOf<String>()
-        keys.filterNot(::isInternalKey).forEach { key ->
+        keys.filterNot(::isLegacyUnlabelledKey).forEach { key ->
             result[key] = key
             used += key
         }
@@ -64,7 +68,7 @@ public object DisplayHolderNaming {
                 result[key] = key
                 used += key
             }
-        keys.filter { isInternalKey(it) && fallbackNumber(it) == null }
+        keys.filter { isLegacyUnlabelledKey(it) && fallbackNumber(it) == null }
             .sorted()
             .forEach { key ->
                 val replacement = nextFallbackKey(used)

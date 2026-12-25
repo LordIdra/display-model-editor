@@ -69,13 +69,13 @@ public class JavaDisplayModelSourceRenderer : DisplayModelSourceRenderer {
         val leftRotation = transformation.leftRotation
         val scale = transformation.scale
         val rightRotation = transformation.rightRotation
-        append(variable).append(".setTransformationMatrix(new org.joml.Matrix4f()\n")
-        append("    .translate(").append(float(translation.x)).append(", ").append(float(translation.y))
-            .append(", ").append(float(translation.z)).append(")\n")
-        append("    .rotate(new org.joml.Quaternionf(").append(quaternion(leftRotation)).append("))\n")
-        append("    .scale(").append(float(scale.x)).append(", ").append(float(scale.y))
-            .append(", ").append(float(scale.z)).append(")\n")
-        append("    .rotate(new org.joml.Quaternionf(").append(quaternion(rightRotation)).append(")));\n")
+        append(variable).append(".setTransformation(new org.bukkit.util.Transformation(\n")
+        append("    new org.joml.Vector3f(").append(float(translation.x)).append(", ").append(float(translation.y))
+            .append(", ").append(float(translation.z)).append("),\n")
+        append("    new org.joml.Quaternionf(").append(quaternion(leftRotation)).append("),\n")
+        append("    new org.joml.Vector3f(").append(float(scale.x)).append(", ").append(float(scale.y))
+            .append(", ").append(float(scale.z)).append("),\n")
+        append("    new org.joml.Quaternionf(").append(quaternion(rightRotation)).append(")));\n")
     }
 
     private fun quaternion(value: QuaternionSnapshot): String =

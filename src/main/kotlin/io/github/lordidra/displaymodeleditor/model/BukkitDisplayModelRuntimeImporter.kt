@@ -14,7 +14,7 @@ import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.TextDisplay
 import org.bukkit.inventory.ItemStack
-import org.joml.Matrix4f
+import org.bukkit.util.Transformation
 import java.util.UUID
 
 /** Imports snapshots using raw Bukkit display entities. */
@@ -77,7 +77,7 @@ public class BukkitDisplayModelRuntimeImporter : DisplayModelRuntimeImporter {
         } else {
             null
         }
-        return PreparedDisplay(snapshot, snapshot.transformation.toMatrix(), itemStack, blockData)
+        return PreparedDisplay(snapshot, snapshot.transformation.toTransformation(), itemStack, blockData)
     }
 
     private fun spawn(world: World, origin: Location, snapshot: DisplaySnapshot): Display {
@@ -95,7 +95,7 @@ public class BukkitDisplayModelRuntimeImporter : DisplayModelRuntimeImporter {
     private fun configure(display: Display, plan: PreparedDisplay) {
         val snapshot = plan.snapshot
         display.isPersistent = true
-        display.setTransformationMatrix(plan.matrix)
+        display.setTransformation(plan.transformation)
         display.billboard = Display.Billboard.valueOf(snapshot.billboard.name)
         display.brightness = snapshot.brightness?.let {
             Display.Brightness(it.blockLight, it.skyLight)
@@ -143,7 +143,7 @@ public class BukkitDisplayModelRuntimeImporter : DisplayModelRuntimeImporter {
 
     private data class PreparedDisplay(
         val snapshot: DisplaySnapshot,
-        val matrix: Matrix4f,
+        val transformation: Transformation,
         val itemStack: ItemStack?,
         val blockData: BlockData?
     )
