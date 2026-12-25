@@ -4,6 +4,7 @@ import io.github.pylonmc.rebar.block.BlockStorage
 import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
 import io.github.pylonmc.rebar.item.RebarItem
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
+import org.bukkit.Axis
 import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
@@ -57,14 +58,17 @@ private data class ActiveTranslation(
     val initialRight: Vector3f,
     val initialUp: Vector3f,
     val axisVector: Vector3f,
-    val initialScalar: Float
+    val initialScalar: Float,
+    val gridFrame: GridMath.GridFrame,
+    val gridSize: Float
 )
 
 private data class TranslationSession(
     val player: Player,
     val targetId: UUID,
     val origin: Location,
-    val axes: MutableMap<TranslateAxis, ItemDisplay> = mutableMapOf()
+    val axes: MutableMap<TranslateAxis, ItemDisplay> = mutableMapOf(),
+    val gridVisualizer: GridVisualizer = GridVisualizer(player)
 ) {
     var hoveredAxis: TranslateAxis? = null
     var active: ActiveTranslation? = null
@@ -84,7 +88,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
     fun onRightClick(player: Player) {
         val current = sessions[player.uniqueId]
         if (current?.active != null) {
-            current.active = null
+            stopActive(current)
             updatePlayer(player)
             return
         }
@@ -100,6 +104,10 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
                 val center = displayCenter(display, matrix)
                 val basis = cameraBasis(player.eyeLocation)
                 val initialScalar = rayPlaneScalar(ray, center, basis.forward, axisVector) ?: return
+                val gridFrame = when (mode) {
+                    TranslationMode.GLOBAL -> GridMath.globalFrame(display.world)
+                    TranslationMode.LOCAL -> GridMath.localFrame(current.origin, matrix)
+                }
                 current.active = ActiveTranslation(
                     hit.axis,
                     mode,
@@ -110,10 +118,13 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
                     basis.right,
                     basis.up,
                     axisVector,
-                    initialScalar
+                    initialScalar,
+                    gridFrame,
+                    DisplayModelEditor.gridManager.size(player)
                 )
                 current.hoveredAxis = hit.axis
                 updateAxes(current)
+                updateGrid(current, display)
                 updateOccluders(current)
                 return
             }
@@ -150,6 +161,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             translateActive(player, player.eyeLocation)
             return
         }
+        session.gridVisualizer.clear()
         session.hoveredAxis = findAxisHit(session, cursorRay(player.eyeLocation))?.axis
         updateAxes(session)
         updateOccluders(session)
@@ -189,12 +201,15 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             (oldLocation.z - origin.z).toFloat() + oldTranslation.z
         )
         val transformation = display.transformation
-        display.teleport(origin)
-        display.transformation = Transformation(
-            translation,
-            transformation.leftRotation,
-            transformation.scale,
-            transformation.rightRotation
+        TransformationUpdates.writeTarget(
+            display,
+            origin,
+            Transformation(
+                translation,
+                transformation.leftRotation,
+                transformation.scale,
+                transformation.rightRotation
+            )
         )
     }
 
@@ -202,8 +217,18 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         val player = session.player
         if (!player.isOnline || translateTool(player) == null) return false
         val display = targetDisplay(session) ?: return false
-        return display.world == player.world && display.world == session.origin.world &&
-            DisplayRaycast.TEMPORARY_TAG !in display.scoreboardTags
+        if (display.world != player.world || display.world != session.origin.world) return false
+        if (display.location.distanceSquared(session.origin) > LOCATION_EPSILON_SQUARED) return false
+        if (DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) return false
+        val center = displayCenter(display, DisplayRaycast.transformationMatrix(display))
+        if (!center.isFinite()) return false
+        val eye = player.eyeLocation
+        val offset = Vector3f(center).sub(
+            eye.x.toFloat(),
+            eye.y.toFloat(),
+            eye.z.toFloat()
+        )
+        return offset.lengthSquared() <= (REACH * REACH).toFloat()
     }
 
     private fun targetDisplay(session: TranslationSession): Display? =
@@ -371,10 +396,71 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
 
     private fun clear(playerId: UUID) {
         val session = sessions.remove(playerId) ?: return
+        session.gridVisualizer.clear()
         restoreOccluders(session)
         session.axes.values.forEach { display ->
             DisplayModelEditor.temporaryDisplayManager.remove(session.player, display)
         }
+    }
+
+    private fun stopActive(session: TranslationSession) {
+        session.active = null
+        session.gridVisualizer.clear()
+    }
+
+    private fun gridAxis(axis: TranslateAxis): Axis = when (axis) {
+        TranslateAxis.X_POSITIVE, TranslateAxis.X_NEGATIVE -> Axis.X
+        TranslateAxis.Y_POSITIVE, TranslateAxis.Y_NEGATIVE -> Axis.Y
+        TranslateAxis.Z_POSITIVE, TranslateAxis.Z_NEGATIVE -> Axis.Z
+    }
+
+    private fun gridCoordinate(point: Vector3f, axis: Axis): Float = when (axis) {
+        Axis.X -> point.x
+        Axis.Y -> point.y
+        Axis.Z -> point.z
+    }
+
+    private fun setGridCoordinate(point: Vector3f, axis: Axis, value: Float) {
+        when (axis) {
+            Axis.X -> point.x = value
+            Axis.Y -> point.y = value
+            Axis.Z -> point.z = value
+        }
+    }
+
+    private fun worldTranslation(session: TranslationSession, translation: Vector3f): Vector3f =
+        Vector3f(translation).add(
+            session.origin.x.toFloat(),
+            session.origin.y.toFloat(),
+            session.origin.z.toFloat()
+        )
+
+    private fun relativeTranslation(session: TranslationSession, worldPoint: Vector3f): Vector3f =
+        Vector3f(worldPoint).sub(
+            session.origin.x.toFloat(),
+            session.origin.y.toFloat(),
+            session.origin.z.toFloat()
+        )
+
+    private fun updateGrid(session: TranslationSession, display: Display) {
+        val active = session.active
+        if (active == null || !DisplayModelEditor.gridManager.isEnabled(session.player)) {
+            session.gridVisualizer.clear()
+            return
+        }
+        val frame = active.gridFrame
+        val gridPoint = frame.worldToGrid(worldTranslation(session, display.transformation.translation))
+        val axis = gridAxis(active.axis)
+        val snappedCoordinate = GridMath.snapScalar(gridCoordinate(gridPoint, axis), active.gridSize)
+        val radius = GridVisualizer.MAX_CROSSES / 2
+        val points = (-radius..radius).map { offset ->
+            Vector3f(gridPoint).also { point ->
+                setGridCoordinate(point, axis, snappedCoordinate + offset * active.gridSize)
+            }
+        }.sortedBy { point ->
+            point.distanceSquared(gridPoint)
+        }.take(GridVisualizer.MAX_CROSSES)
+        session.gridVisualizer.update(frame, points)
     }
 
     private fun translateActive(player: Player, eye: Location) {
@@ -396,20 +482,36 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
                 }
         }
         val delta = scalar - active.initialScalar
-        if (abs(delta) > MAX_JUMP) {
+        if (!delta.isFinite() || abs(delta) > MAX_JUMP) {
             rebase(session, display, eye)
             return
         }
-        val translation = Vector3f(active.initialTranslation).add(Vector3f(active.axisVector).mul(delta))
+        val rawTranslation = Vector3f(active.initialTranslation).add(Vector3f(active.axisVector).mul(delta))
+        val translation = if (DisplayModelEditor.gridManager.isEnabled(player)) {
+            val worldPoint = worldTranslation(session, rawTranslation)
+            val snappedPoint = GridMath.snapAxis(
+                active.gridFrame,
+                worldPoint,
+                gridAxis(active.axis),
+                active.gridSize
+            )
+            relativeTranslation(session, snappedPoint)
+        } else {
+            rawTranslation
+        }
         val transformation = display.transformation
-        display.teleport(session.origin)
-        display.transformation = Transformation(
-            translation,
-            transformation.leftRotation,
-            transformation.scale,
-            transformation.rightRotation
+        TransformationUpdates.writeTarget(
+            display,
+            session.origin,
+            Transformation(
+                translation,
+                transformation.leftRotation,
+                transformation.scale,
+                transformation.rightRotation
+            )
         )
         updateAxes(session)
+        updateGrid(session, display)
         updateOccluders(session, eye)
     }
 
@@ -437,8 +539,11 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             basis.right,
             basis.up,
             axisVector,
-            scalar
+            scalar,
+            active.gridFrame,
+            active.gridSize
         )
+        updateGrid(session, display)
     }
 
     private fun fallbackScalar(active: ActiveTranslation, ray: CursorRay): Float {
@@ -496,6 +601,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         if (!event.player.isSneaking) return
         event.isCancelled = true
         tool.toggleMode()
+        event.player.sendHumanizedActionBar(tool.currentMode().name)
     }
 
     @EventHandler
@@ -527,6 +633,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
 
     companion object {
         private const val REACH = 5.0
+        private const val LOCATION_EPSILON_SQUARED = 0.000001
         private const val MAX_JUMP = 10.0f
         private const val PLANE_AXIS_PARALLEL = 0.95f
         private const val MIN_SCREEN_AXIS = 0.02f
