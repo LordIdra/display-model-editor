@@ -8,7 +8,6 @@ import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Block
-import org.bukkit.block.data.BlockData
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
@@ -65,8 +64,7 @@ private data class TranslationSession(
     val player: Player,
     val targetId: UUID,
     val origin: Location,
-    val axes: MutableMap<TranslateAxis, ItemDisplay> = mutableMapOf(),
-    val occluders: MutableMap<Block, BlockData> = mutableMapOf()
+    val axes: MutableMap<TranslateAxis, ItemDisplay> = mutableMapOf()
 ) {
     var hoveredAxis: TranslateAxis? = null
     var active: ActiveTranslation? = null
@@ -340,18 +338,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             restoreOccluders(session)
             return
         }
-        val desired = occludingBlocks(eye, center)
-        val iterator = session.occluders.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (entry.key in desired) continue
-            entry.key.blockData = entry.value
-            iterator.remove()
-        }
-        desired.forEach { block ->
-            if (block !in session.occluders) session.occluders[block] = block.blockData.clone()
-            block.blockData = stainedGlass(block.type).createBlockData()
-        }
+        DisplayModelEditor.occluderManager.update(ownerKey(session), occludingBlocks(eye, center))
     }
 
     private fun occludingBlocks(eye: Location, target: Vector3f): Set<Block> {
@@ -376,9 +363,10 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         return blocks
     }
 
+    private fun ownerKey(session: TranslationSession): String = "translation:${session.player.uniqueId}"
+
     private fun restoreOccluders(session: TranslationSession) {
-        session.occluders.forEach { (block, data) -> block.blockData = data }
-        session.occluders.clear()
+        DisplayModelEditor.occluderManager.clear(ownerKey(session))
     }
 
     private fun clear(playerId: UUID) {
@@ -534,6 +522,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         updateTask?.cancel()
         updateTask = null
         sessions.keys.toList().forEach(::clear)
+        DisplayModelEditor.occluderManager.clearAll()
     }
 
     companion object {

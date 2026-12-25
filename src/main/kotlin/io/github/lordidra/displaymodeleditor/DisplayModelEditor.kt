@@ -16,6 +16,7 @@ class DisplayModelEditor : JavaPlugin(), RebarAddon {
         server.pluginManager.addPermission(Permission(DisplayModelCreatorBlock.OPEN_PERMISSION, PermissionDefault.OP))
         temporaryDisplayManager = TemporaryDisplayManager(this)
         selectionManager = DisplaySelectionManager(this)
+        occluderManager = OccluderManager()
         translationManager = TranslationManager(this)
         EditorCategory.initialize()
         Items.initialize()
@@ -32,6 +33,8 @@ class DisplayModelEditor : JavaPlugin(), RebarAddon {
         lateinit var temporaryDisplayManager: TemporaryDisplayManager
             private set
         lateinit var selectionManager: DisplaySelectionManager
+            private set
+        lateinit var occluderManager: OccluderManager
             private set
         lateinit var translationManager: TranslationManager
             private set
