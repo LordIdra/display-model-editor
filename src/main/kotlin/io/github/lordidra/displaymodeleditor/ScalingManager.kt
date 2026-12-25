@@ -2,6 +2,7 @@ package io.github.lordidra.displaymodeleditor
 
 import io.github.pylonmc.rebar.item.RebarItem
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
+import org.bukkit.Axis
 import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
@@ -518,31 +519,85 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             session.gridVisualizer.clear()
             return
         }
-        session.gridVisualizer.update(frame, gridPoints(active, frame, settings.size))
+        val display = targetDisplay(session)
+        if (display == null) {
+            session.gridVisualizer.clear()
+            return
+        }
+        val current = currentFrame(session, display)
+        val activeVector = current.directions[active.axis]
+        if (activeVector == null) {
+            session.gridVisualizer.clear()
+            return
+        }
+        session.gridVisualizer.update(
+            GridVisualizer.VisualSpec(
+                frame = frame,
+                visualOrigin = session.origin,
+                activeAxis = gridAxis(active.axis),
+                activeVector = activeVector,
+                thickness = current.thickness
+            ),
+            gridPoints(active, frame, settings.size, current)
+        )
     }
 
     private fun gridPoints(
         active: ActiveScaling,
         frame: GridMath.GridFrame,
-        size: Float
+        size: Float,
+        visualFrame: GizmoFrame
     ): List<Vector3f> {
         if (!validGridSize(size)) return emptyList()
-        val center = frame.worldToGrid(active.frame.center)
+        val center = frame.worldToGrid(visualFrame.center)
         if (!center.isFinite()) return emptyList()
         val nearest = Vector3f(
             GridMath.snapScalar(center.x, size),
             GridMath.snapScalar(center.y, size),
             GridMath.snapScalar(center.z, size)
         )
+        val activeAxis = gridAxis(active.axis)
+        val otherAxes = listOf(Axis.X, Axis.Y, Axis.Z).filter { it != activeAxis }
+        val slice = gridCoordinate(nearest, activeAxis)
         val points = mutableListOf<Vector3f>()
-        for (x in -GRID_VISUAL_RADIUS..GRID_VISUAL_RADIUS) {
-            for (y in -GRID_VISUAL_RADIUS..GRID_VISUAL_RADIUS) {
-                for (z in -GRID_VISUAL_RADIUS..GRID_VISUAL_RADIUS) {
-                    points.add(Vector3f(nearest).add(x * size, y * size, z * size))
-                }
+        for (firstOffset in -GRID_VISUAL_RADIUS..GRID_VISUAL_RADIUS) {
+            for (secondOffset in -GRID_VISUAL_RADIUS..GRID_VISUAL_RADIUS) {
+                val point = Vector3f(nearest)
+                setGridCoordinate(
+                    point,
+                    otherAxes[0],
+                    gridCoordinate(nearest, otherAxes[0]) + firstOffset * size
+                )
+                setGridCoordinate(
+                    point,
+                    otherAxes[1],
+                    gridCoordinate(nearest, otherAxes[1]) + secondOffset * size
+                )
+                setGridCoordinate(point, activeAxis, slice)
+                points.add(point)
             }
         }
         return points.sortedBy { it.distanceSquared(center) }.take(GridVisualizer.MAX_CROSSES)
+    }
+
+    private fun gridAxis(axis: ScaleAxis): Axis = when (axis) {
+        ScaleAxis.X_POSITIVE, ScaleAxis.X_NEGATIVE -> Axis.X
+        ScaleAxis.Y_POSITIVE, ScaleAxis.Y_NEGATIVE -> Axis.Y
+        ScaleAxis.Z_POSITIVE, ScaleAxis.Z_NEGATIVE -> Axis.Z
+    }
+
+    private fun gridCoordinate(point: Vector3f, axis: Axis): Float = when (axis) {
+        Axis.X -> point.x
+        Axis.Y -> point.y
+        Axis.Z -> point.z
+    }
+
+    private fun setGridCoordinate(point: Vector3f, axis: Axis, value: Float) {
+        when (axis) {
+            Axis.X -> point.x = value
+            Axis.Y -> point.y = value
+            Axis.Z -> point.z = value
+        }
     }
 
     private fun scaleActive(player: Player, eye: Location) {

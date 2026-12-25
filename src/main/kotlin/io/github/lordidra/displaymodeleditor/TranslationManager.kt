@@ -481,7 +481,9 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             return
         }
         val frame = active.gridFrame
-        val gridPoint = frame.worldToGrid(worldTranslation(session, display.transformation.translation))
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val center = displayCenter(display, matrix)
+        val gridPoint = frame.worldToGrid(center)
         val axis = gridAxis(active.axis)
         val snappedCoordinate = GridMath.snapScalar(gridCoordinate(gridPoint, axis), active.gridSize)
         val radius = GridVisualizer.MAX_CROSSES / 2
@@ -492,7 +494,16 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         }.sortedBy { point ->
             point.distanceSquared(gridPoint)
         }.take(GridVisualizer.MAX_CROSSES)
-        session.gridVisualizer.update(frame, points)
+        session.gridVisualizer.update(
+            GridVisualizer.VisualSpec(
+                frame = frame,
+                visualOrigin = session.origin,
+                activeAxis = axis,
+                activeVector = axisDirection(active.axis, matrix, active.mode),
+                thickness = axisThickness(matrix, DisplayRaycast.bounds(display))
+            ),
+            points
+        )
     }
 
     private fun translateActive(player: Player, eye: Location) {
