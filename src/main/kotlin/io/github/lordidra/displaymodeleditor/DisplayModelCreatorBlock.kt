@@ -118,7 +118,7 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
     private fun editModelName(player: Player) {
         AnvilInputWindow(
             initialText = modelName.orEmpty(),
-            title = "Model name",
+            title = Component.translatable("displaymodeleditor.gui.model_name"),
             validator = { value -> value.isEmpty() || DisplayModelNames.isValid(value) },
             onCancel = { menuPlayer ->
                 if (menuPlayer.isOnline && DisplayModelEditor.instance.isEnabled) {
@@ -140,12 +140,14 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
     private fun chooseSaveLanguage(player: Player) {
         val name = modelName
         if (name == null) {
-            player.sendMessage(Component.text("Set a model name before saving.", NamedTextColor.RED))
+            player.sendMessage(
+                Component.translatable("displaymodeleditor.gui.model_name_required").color(NamedTextColor.RED)
+            )
             return
         }
         if (!DisplayModelNames.isValid(name)) {
             player.sendMessage(
-                Component.text("Set a valid model name before saving.", NamedTextColor.RED)
+                Component.translatable("displaymodeleditor.gui.model_name_invalid").color(NamedTextColor.RED)
             )
             return
         }
@@ -163,7 +165,11 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
             }
         } catch (failure: Exception) {
             player.sendMessage(
-                Component.text("Could not capture '$name': ${failureReason(failure)}.", NamedTextColor.RED)
+                Component.translatable(
+                    "displaymodeleditor.gui.capture_failed",
+                    RebarArgument.of("modelName", name),
+                    RebarArgument.of("reason", failureReason(failure))
+                ).color(NamedTextColor.RED)
             )
             reopenCreator(player)
             return
@@ -172,16 +178,22 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
             repository.save(snapshot, renderer)
         } catch (failure: Exception) {
             player.sendMessage(
-                Component.text("Could not save '$name': ${failureReason(failure)}.", NamedTextColor.RED)
+                Component.translatable(
+                    "displaymodeleditor.gui.save_failed",
+                    RebarArgument.of("modelName", name),
+                    RebarArgument.of("reason", failureReason(failure))
+                ).color(NamedTextColor.RED)
             )
             reopenCreator(player)
             return
         }
         player.sendMessage(
-            Component.text(
-                "Saved '$name' version ${version.version} as ${version.fileName}.",
-                NamedTextColor.GREEN
-            )
+            Component.translatable(
+                "displaymodeleditor.gui.saved",
+                RebarArgument.of("modelName", name),
+                RebarArgument.of("version", version.version),
+                RebarArgument.of("fileName", version.fileName)
+            ).color(NamedTextColor.GREEN)
         )
         reopenCreator(player)
     }
@@ -200,10 +212,12 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
             repository.read(version).name
         } catch (failure: Exception) {
             player.sendMessage(
-                Component.text(
-                    "Imported '${version.modelName}' version ${version.version}, but could not read its snapshot name: ${failureReason(failure)}.",
-                    NamedTextColor.RED
-                )
+                Component.translatable(
+                    "displaymodeleditor.gui.import_read_failed",
+                    RebarArgument.of("modelName", version.modelName),
+                    RebarArgument.of("version", version.version),
+                    RebarArgument.of("reason", failureReason(failure))
+                ).color(NamedTextColor.RED)
             )
             clearEditorSessions(player)
             reopenCreator(player)
@@ -260,7 +274,7 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
 
     private inner class NameGuiButton : AbstractBoundItem() {
         override fun getItemProvider(player: Player): ItemProvider =
-            ItemStackBuilder.of(Material.NAME_TAG).name(Component.text("Model name"))
+            ItemStackBuilder.of(Material.NAME_TAG).name(Component.translatable("displaymodeleditor.gui.model_name"))
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return
@@ -270,7 +284,7 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
 
     private inner class SaveGuiButton : AbstractBoundItem() {
         override fun getItemProvider(player: Player): ItemProvider =
-            ItemStackBuilder.of(Material.EMERALD).name(Component.text("Save model"))
+            ItemStackBuilder.of(Material.EMERALD).name(Component.translatable("displaymodeleditor.gui.save_model_button"))
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return
@@ -280,7 +294,7 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
 
     private inner class ImportGuiButton : AbstractBoundItem() {
         override fun getItemProvider(player: Player): ItemProvider =
-            ItemStackBuilder.of(Material.WRITABLE_BOOK).name(Component.text("Import model"))
+            ItemStackBuilder.of(Material.WRITABLE_BOOK).name(Component.translatable("displaymodeleditor.gui.import_model"))
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return

@@ -51,15 +51,15 @@ class TranslateTool(stack: ItemStack) : DisplayEditTool(stack) {
     companion object {
         private val MODE_KEY by lazy { Keys.key("translation_mode") }
 
-        fun lore(mode: TranslationMode = TranslationMode.LOCAL): List<Component> = ModeLore.of(
+        fun lore(mode: TranslationMode = TranslationMode.LOCAL): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.translate.description",
             listOf(
                 "displaymodeleditor.lore.translate.start",
                 "displaymodeleditor.lore.translate.stop",
                 "displaymodeleditor.lore.translate.cycle"
             ),
-            TranslationMode.entries.map { ModeLore.label(it.name) },
-            ModeLore.label(mode.name)
+            TranslationMode.entries.map { ModeLore.option(it) },
+            ModeLore.option(mode)
         )
     }
 }

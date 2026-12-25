@@ -1,6 +1,8 @@
 package io.github.lordidra.displaymodeleditor
 
 import io.github.pylonmc.rebar.addon.RebarAddon
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
 import org.bukkit.permissions.Permission
 import org.bukkit.permissions.PermissionDefault
@@ -29,6 +31,9 @@ class DisplayModelEditor : JavaPlugin(), RebarAddon {
     override val javaPlugin: JavaPlugin = this
     override val material = Material.ITEM_FRAME
     override val defaultLanguage: Locale = Locale.ENGLISH
+    override val footerName = displayName
+        .decoration(TextDecoration.ITALIC, false)
+        .color(NamedTextColor.BLUE)
 
     companion object {
         lateinit var instance: DisplayModelEditor

@@ -19,14 +19,12 @@ class BrightnessTool(stack: ItemStack) : DisplayEditTool(stack) {
         const val ITEM_KEY = "brightness"
         val ITEM_MATERIAL = Material.GLOWSTONE_DUST
 
-        fun lore(): List<Component> = ModeLore.of(
+        fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.brightness.description",
             listOf(
                 "displaymodeleditor.lore.brightness.edit",
                 "displaymodeleditor.lore.brightness.clear"
-            ) + tunnelingInstructions(),
-            emptyList(),
-            ""
+            ) + tunnelingInstructions()
         )
     }
 }

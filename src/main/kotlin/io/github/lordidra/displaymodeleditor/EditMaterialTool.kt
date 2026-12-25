@@ -22,11 +22,9 @@ class EditMaterialTool(stack: ItemStack) : DisplayEditTool(stack) {
     }
 
     companion object {
-        fun lore(): List<Component> = ModeLore.of(
+        fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.material.description",
-            listOf("displaymodeleditor.lore.material.edit") + tunnelingInstructions(),
-            emptyList(),
-            ""
+            listOf("displaymodeleditor.lore.material.edit") + tunnelingInstructions()
         )
     }
 }

@@ -15,11 +15,9 @@ class EditTextTool(stack: ItemStack) : DisplayEditTool(stack) {
     }
 
     companion object {
-        fun lore(): List<Component> = ModeLore.of(
+        fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.text.description",
-            listOf("displaymodeleditor.lore.text.edit") + tunnelingInstructions(),
-            emptyList(),
-            ""
+            listOf("displaymodeleditor.lore.text.edit") + tunnelingInstructions()
         )
     }
 }
