@@ -17,6 +17,7 @@ class DisplayModelEditor : JavaPlugin(), RebarAddon {
         temporaryDisplayManager = TemporaryDisplayManager(this)
         selectionManager = DisplaySelectionManager(this)
         occluderManager = OccluderManager()
+        gridManager = GridManager(this)
         translationManager = TranslationManager(this)
         scalingManager = ScalingManager(this)
         rotationManager = RotationManager(this)
@@ -37,6 +38,8 @@ class DisplayModelEditor : JavaPlugin(), RebarAddon {
         lateinit var selectionManager: DisplaySelectionManager
             private set
         lateinit var occluderManager: OccluderManager
+            private set
+        lateinit var gridManager: GridManager
             private set
         lateinit var translationManager: TranslationManager
             private set
