@@ -10,7 +10,7 @@ import org.bukkit.inventory.ItemStack
 class EditMaterialTool(stack: ItemStack) : DisplayEditTool(stack) {
     override fun canEdit(display: Display): Boolean = display.currentMaterial() != null
 
-    override fun openMenu(player: Player, display: Display) {
+    override fun onRightClick(player: Player, display: Display) {
         PlayerTranslationHandler.resetItem(stack)
         stack.lore(lore())
         MaterialSearchPage { selected ->

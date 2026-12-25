@@ -56,11 +56,12 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
         holder.addEntity("display_${display.uniqueId}", display)
     }
 
-    fun cycleDisplayType(direction: Int) {
+    fun cycleDisplayType(direction: Int, player: Player? = null) {
         val types = DisplayType.entries
-        displayType = types[(displayType.ordinal + direction + types.size) % types.size]
+        displayType = types[(displayType.ordinal + direction).mod(types.size)]
         PlayerTranslationHandler.resetItem(stack)
         stack.lore(lore(displayType))
+        player?.sendHumanizedActionBar("${displayType.name}_DISPLAY")
     }
 
     private fun placementNormal(player: Player, hit: DisplayRaycast.Hit): Vector {
@@ -201,7 +202,7 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
                 else -> return
             }
             event.isCancelled = true
-            tool.cycleDisplayType(direction)
+            tool.cycleDisplayType(direction, event.player)
         }
 
         @EventHandler
