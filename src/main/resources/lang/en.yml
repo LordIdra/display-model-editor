@@ -17,8 +17,13 @@ gui:
   edit_material: "Edit material"
   apply: "Apply material"
   delete: "Delete"
+  info: "Model info"
 
 lore:
+  info:
+    item: "<arrow> Item displays: <insn>%count%</insn>"
+    block: "<arrow> Block displays: <insn>%count%</insn>"
+    text: "<arrow> Text displays: <insn>%count%</insn>"
   option: "<#999999>◆ %option%"
   option_selected: "<#999999>◆ <white><bold>%option%</bold></white>"
   tunnel:
