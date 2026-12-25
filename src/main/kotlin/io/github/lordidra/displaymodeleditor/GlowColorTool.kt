@@ -9,7 +9,7 @@ import org.bukkit.inventory.ItemStack
 class GlowColorTool(stack: ItemStack) : DisplayEditTool(stack) {
     override fun onRightClick(player: Player, display: Display) {
         ColorPickerWindow(
-            title = "Glow color",
+            title = Component.translatable("displaymodeleditor.gui.glow_color"),
             onNone = { menuPlayer ->
                 val target = Bukkit.getEntity(display.uniqueId) as? Display ?: return@ColorPickerWindow
                 target.glowColorOverride = null
@@ -25,11 +25,9 @@ class GlowColorTool(stack: ItemStack) : DisplayEditTool(stack) {
     }
 
     companion object {
-        fun lore(): List<Component> = ModeLore.of(
+        fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.glow.description",
-            listOf("displaymodeleditor.lore.glow.pick") + tunnelingInstructions(),
-            emptyList(),
-            ""
+            listOf("displaymodeleditor.lore.glow.pick") + tunnelingInstructions()
         )
     }
 }

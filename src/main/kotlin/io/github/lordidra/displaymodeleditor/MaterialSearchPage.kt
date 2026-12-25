@@ -17,18 +17,15 @@ class MaterialSearchPage(private val onSelect: (Material) -> Unit) : SearchPage(
             .filter { it.isBlock && it.isItem && !it.isAir }
             .map { material ->
                 val searchName = material.name.lowercase().replace('_', ' ')
-                val displayName = searchName.split(' ').joinToString(" ") { word ->
-                    word.replaceFirstChar { it.uppercase() }
-                }
-                MaterialButton(material, displayName) to searchName
+                MaterialButton(material, Component.translatable(material.translationKey())) to searchName
             }
 
     private inner class MaterialButton(
         private val material: Material,
-        private val name: String
+        private val name: Component
     ) : AbstractBoundItem() {
         override fun getItemProvider(player: Player): ItemProvider =
-            ItemStackBuilder.of(material).name(Component.text(name))
+            ItemStackBuilder.of(material).name(name)
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType == ClickType.LEFT) onSelect(material)

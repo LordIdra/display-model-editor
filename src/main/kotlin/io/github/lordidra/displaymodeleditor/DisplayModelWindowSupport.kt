@@ -3,6 +3,7 @@ package io.github.lordidra.displaymodeleditor
 import io.github.lordidra.displaymodeleditor.model.DisplayModelRepository
 import io.github.lordidra.displaymodeleditor.model.DisplayModelRuntimeImporter
 import io.github.lordidra.displaymodeleditor.model.DisplayModelVersion
+import io.github.pylonmc.rebar.i18n.RebarArgument
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
@@ -21,12 +22,16 @@ internal data class DisplayModelListEntry(
 )
 
 internal class DisplayModelPageButton(
-    private val label: String,
+    private val label: Component,
     private val targetPage: Int,
     private val onPage: (Int) -> Unit
 ) : AbstractBoundItem() {
+    constructor(label: String, targetPage: Int, onPage: (Int) -> Unit) : this(
+        Component.text(label), targetPage, onPage
+    )
+
     override fun getItemProvider(player: Player): ItemProvider =
-        ItemStackBuilder.of(Material.ARROW).name(Component.text(label))
+        ItemStackBuilder.of(Material.ARROW).name(label)
 
     override fun handleClick(clickType: ClickType, player: Player, click: Click) {
         if (clickType == ClickType.LEFT) onPage(targetPage)
@@ -59,7 +64,11 @@ internal fun importDisplayModel(
     }
     player.closeInventory()
     player.sendMessage(
-        Component.text("Imported '${version.modelName}' version ${version.version}.", NamedTextColor.GREEN)
+        Component.translatable(
+            "displaymodeleditor.gui.imported",
+            RebarArgument.of("modelName", version.modelName),
+            RebarArgument.of("version", version.version)
+        ).color(NamedTextColor.GREEN)
     )
     onImported(player, version)
 }
@@ -69,9 +78,11 @@ internal fun failureReason(failure: Exception): String =
 
 private fun importFailed(player: Player, version: DisplayModelVersion, reason: String) {
     player.sendMessage(
-        Component.text(
-            "Could not import '${version.modelName}' version ${version.version}: $reason.",
-            NamedTextColor.RED
-        )
+        Component.translatable(
+            "displaymodeleditor.gui.import_failed",
+            RebarArgument.of("modelName", version.modelName),
+            RebarArgument.of("version", version.version),
+            RebarArgument.of("reason", reason)
+        ).color(NamedTextColor.RED)
     )
 }

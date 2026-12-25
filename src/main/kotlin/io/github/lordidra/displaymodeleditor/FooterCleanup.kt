@@ -2,7 +2,9 @@ package io.github.lordidra.displaymodeleditor
 
 import io.github.pylonmc.rebar.i18n.PlayerTranslationHandler
 import io.github.pylonmc.rebar.item.RebarItem
+import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import net.kyori.adventure.translation.GlobalTranslator
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
@@ -24,31 +26,39 @@ object FooterCleanup : Listener {
     }
 
     private fun clean(player: Player) {
-        player.inventory.contents.forEach(::clean)
-        clean(player.itemOnCursor)
+        player.inventory.contents.forEach { clean(it, player) }
+        clean(player.itemOnCursor, player)
     }
 
-    private fun clean(stack: ItemStack?) {
+    private fun clean(stack: ItemStack?, player: Player) {
         if (stack == null || stack.isEmpty) return
         val item = RebarItem.fromStack(stack) ?: return
         if (item.addon != DisplayModelEditor.instance) return
 
         PlayerTranslationHandler.resetItem(stack)
-        when (item) {
-            is CreateDisplayTool -> stack.lore(CreateDisplayTool.lore(item.currentType()))
-            is EditMaterialTool -> stack.lore(EditMaterialTool.lore())
-            is EditTextTool -> stack.lore(EditTextTool.lore())
-            is TranslateTool -> stack.lore(TranslateTool.lore(item.currentMode()))
-            is ScaleTool -> stack.lore(ScaleTool.lore(item.currentMode()))
-            is RotateTool -> stack.lore(RotateTool.lore(item.currentMode()))
-            is GridTool -> stack.lore(GridTool.lore())
-            is LabelTool -> stack.lore(LabelTool.lore())
-            is BrightnessTool -> stack.lore(BrightnessTool.lore())
-            is GlowColorTool -> stack.lore(GlowColorTool.lore())
-            is BillboardTool -> stack.lore(BillboardTool.lore())
-            else -> stack.lore(
-                stack.lore().orEmpty().filter { plainText.serialize(it) != "Display Model Editor" }
-            )
+        val lore = when (item) {
+            is CreateDisplayTool -> CreateDisplayTool.lore(item.currentType())
+            is EditMaterialTool -> EditMaterialTool.lore()
+            is EditTextTool -> EditTextTool.lore()
+            is TranslateTool -> TranslateTool.lore(item.currentMode())
+            is ScaleTool -> ScaleTool.lore(item.currentMode())
+            is RotateTool -> RotateTool.lore(item.currentMode())
+            is GridTool -> GridTool.lore()
+            is LabelTool -> LabelTool.lore()
+            is BrightnessTool -> BrightnessTool.lore()
+            is GlowColorTool -> GlowColorTool.lore()
+            is BillboardTool -> BillboardTool.lore()
+            else -> {
+                val footerTexts = listOf(player.locale(), DisplayModelEditor.instance.defaultLanguage)
+                    .map { locale ->
+                        plainText.serialize(
+                            GlobalTranslator.render(DisplayModelEditor.instance.footerName, locale)
+                        )
+                    }
+                    .toSet()
+                stack.lore().orEmpty().filterNot { plainText.serialize(it) in footerTexts }
+            }
         }
+        ItemStackBuilder.of(stack).clearLore().lore(lore)
     }
 }

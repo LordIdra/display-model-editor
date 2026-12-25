@@ -14,7 +14,7 @@ class LabelTool(stack: ItemStack) : DisplayEditTool(stack) {
     override fun onRightClick(player: Player, display: Display) {
         AnvilInputWindow(
             initialText = display.customLabel().orEmpty(),
-            title = "Label",
+            title = Component.translatable("displaymodeleditor.gui.label"),
             validator = display::canSetCustomLabel,
             onConfirm = { menuPlayer, value ->
                 val target = Bukkit.getEntity(display.uniqueId) as? Display ?: return@AnvilInputWindow
@@ -32,14 +32,12 @@ class LabelTool(stack: ItemStack) : DisplayEditTool(stack) {
         const val ITEM_KEY = "label"
         val ITEM_MATERIAL = Material.PAPER
 
-        fun lore(): List<Component> = ModeLore.of(
+        fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.label.description",
             listOf(
                 "displaymodeleditor.lore.label.edit",
                 "displaymodeleditor.lore.label.clear"
-            ) + tunnelingInstructions(),
-            emptyList(),
-            ""
+            ) + tunnelingInstructions()
         )
     }
 }

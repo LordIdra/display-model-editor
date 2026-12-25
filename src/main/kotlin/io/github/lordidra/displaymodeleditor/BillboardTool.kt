@@ -8,15 +8,13 @@ import org.bukkit.inventory.ItemStack
 class BillboardTool(stack: ItemStack) : DisplayEditTool(stack) {
     override fun onRightClick(player: Player, display: Display) {
         val billboard = display.cycleBillboard()
-        player.sendHumanizedActionBar(billboard.name)
+        player.sendHumanizedActionBar(ModeLore.option(billboard))
     }
 
     companion object {
-        fun lore(): List<Component> = ModeLore.of(
+        fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.billboard_tool.description",
-            listOf("displaymodeleditor.lore.billboard_tool.cycle") + tunnelingInstructions(),
-            emptyList(),
-            ""
+            listOf("displaymodeleditor.lore.billboard_tool.cycle") + tunnelingInstructions()
         )
     }
 }

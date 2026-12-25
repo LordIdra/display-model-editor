@@ -5,6 +5,7 @@ import io.github.lordidra.displaymodeleditor.model.DisplayModelRepository
 import io.github.lordidra.displaymodeleditor.model.DisplayModelRuntimeImporter
 import io.github.lordidra.displaymodeleditor.model.DisplayModelVersion
 import io.github.lordidra.displaymodeleditor.model.FileDisplayModelRepository
+import io.github.pylonmc.rebar.i18n.RebarArgument
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import io.github.pylonmc.rebar.util.gui.GuiItems
 import net.kyori.adventure.text.Component
@@ -34,12 +35,17 @@ class DisplayModelListWindow(
             }
         } catch (failure: Exception) {
             player.sendMessage(
-                Component.text("Could not list display models: ${failureReason(failure)}.", NamedTextColor.RED)
+                Component.translatable(
+                    "displaymodeleditor.gui.models_list_failed",
+                    RebarArgument.of("reason", failureReason(failure))
+                ).color(NamedTextColor.RED)
             )
             return
         }
         if (entries.isEmpty()) {
-            player.sendMessage(Component.text("No display models are available.", NamedTextColor.RED))
+            player.sendMessage(
+                Component.translatable("displaymodeleditor.gui.models_empty").color(NamedTextColor.RED)
+            )
             return
         }
         val pageCount = (entries.size + DISPLAY_MODEL_PAGE_SIZE - 1) / DISPLAY_MODEL_PAGE_SIZE
@@ -55,22 +61,38 @@ class DisplayModelListWindow(
                 'I',
                 Item.simple(
                     ItemStackBuilder.of(Material.PAPER)
-                        .name(Component.text("Page ${page + 1} of $pageCount"))
+                        .name(
+                            Component.translatable(
+                                "displaymodeleditor.gui.page",
+                                RebarArgument.of("page", page + 1),
+                                RebarArgument.of("pageCount", pageCount)
+                            )
+                        )
                         .build()
                 )
             )
         if (page > 0) {
-            builder.addIngredient('P', DisplayModelPageButton("Previous page", page - 1) { show(player, it) })
+            builder.addIngredient(
+                'P',
+                DisplayModelPageButton(
+                    Component.translatable("displaymodeleditor.gui.previous_page"), page - 1
+                ) { show(player, it) }
+            )
         }
         if (page + 1 < pageCount) {
-            builder.addIngredient('N', DisplayModelPageButton("Next page", page + 1) { show(player, it) })
+            builder.addIngredient(
+                'N',
+                DisplayModelPageButton(
+                    Component.translatable("displaymodeleditor.gui.next_page"), page + 1
+                ) { show(player, it) }
+            )
         }
         visibleEntries.forEachIndexed { index, entry ->
             builder.addIngredient(contentKey(index), ModelButton(entry))
         }
         Window.builder()
             .setUpperGui(builder.build())
-            .setTitle(Component.text("Display models"))
+            .setTitle(Component.translatable("displaymodeleditor.gui.display_models"))
             .setViewer(player)
             .build()
             .open()
@@ -81,22 +103,29 @@ class DisplayModelListWindow(
             repository.latest(modelName)
         } catch (failure: Exception) {
             player.sendMessage(
-                Component.text(
-                    "Could not read the latest version of '$modelName': ${failureReason(failure)}.",
-                    NamedTextColor.RED
-                )
+                Component.translatable(
+                    "displaymodeleditor.gui.latest_version_failed",
+                    RebarArgument.of("modelName", modelName),
+                    RebarArgument.of("reason", failureReason(failure))
+                ).color(NamedTextColor.RED)
             )
             return
         }
         if (version == null) {
             player.sendMessage(
-                Component.text("Model '$modelName' has no importable versions.", NamedTextColor.RED)
+                Component.translatable(
+                    "displaymodeleditor.gui.no_importable_versions",
+                    RebarArgument.of("modelName", modelName)
+                ).color(NamedTextColor.RED)
             )
             return
         }
         if (version.modelName != modelName) {
             player.sendMessage(
-                Component.text("Model '$modelName' has an invalid latest version.", NamedTextColor.RED)
+                Component.translatable(
+                    "displaymodeleditor.gui.invalid_latest_version",
+                    RebarArgument.of("modelName", modelName)
+                ).color(NamedTextColor.RED)
             )
             return
         }
@@ -109,13 +138,21 @@ class DisplayModelListWindow(
             val builder = ItemStackBuilder.of(if (latest == null) Material.BARRIER else Material.WRITABLE_BOOK)
                 .name(Component.text(entry.modelName))
             if (latest == null) {
-                return builder.clearLore().lore("<arrow> No versions available")
+                return builder.clearLore().lore(
+                    Component.translatable("displaymodeleditor.lore.model.no_versions")
+                )
             }
             return builder.clearLore().lore(
-                "<arrow> <attr>Latest version:</attr> ${latest.version}",
-                "<arrow> <attr>Source:</attr> ${latest.language.name}",
-                "<arrow> <insn>Left click</insn> to import latest",
-                "<arrow> <insn>Right click</insn> to choose version"
+                Component.translatable(
+                    "displaymodeleditor.lore.model.latest_version",
+                    RebarArgument.of("version", latest.version)
+                ),
+                Component.translatable(
+                    "displaymodeleditor.lore.model.source",
+                    RebarArgument.of("source", ModeLore.option(latest.language))
+                ),
+                Component.translatable("displaymodeleditor.lore.model.import_latest"),
+                Component.translatable("displaymodeleditor.lore.model.choose_version")
             )
         }
 
