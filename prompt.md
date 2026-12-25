@@ -185,3 +185,18 @@ Integrate labelling into the export/import functionality by using the addEntity 
 - Change kotlin/java buttons to purple/pink respectively
 - a lot of lore is in purple italics for some reason, please make sure you're using translation for everything
 
+### Phase 11
+
+- Confirm is still in red concrete, and the error should be displayed using the item name, not in chat. It should live update
+- Axis lines should interpolate
+- Light gray lines should only show when in smooth rotation mode
+- Cyan rotation points should be lower brightness when in smooth mode and not be highlighted when you're at them
+- Scale points should be a bit closer to the display
+- If you look into the far distance with the scale tool the scale goes ridiculously high; should be capped to say 5 blocks away from you. The scaling also should move the point to exactly where you're looking at, unless you get close to a very small size in which case the current behaviour of the scale delta getting smaller as you get closer is OK.
+- Add a 'delete' tool please
+- The grid crosses should only be drawn orthogonal to the current translation/scaling axis
+- The grid crosses should be sized to just about poke out of the translation axis / scaling points
+- I don't see any grid crosses in global mode
+- The scale tool should show the current size in action bar
+- The scale tool (in local mode) shows completely the wrong grid points; they are in a 3d grid packed in the centre
+
