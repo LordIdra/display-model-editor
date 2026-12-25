@@ -71,7 +71,9 @@ class EditTextMenu(private val displayId: UUID) {
             if (clickType != ClickType.LEFT) return
             val display = textDisplay() ?: return
             val alignments = TextDisplay.TextAlignment.entries
-            display.setAlignment(alignments[(display.alignment.ordinal + 1) % alignments.size])
+            val alignment = alignments[(display.alignment.ordinal + 1) % alignments.size]
+            display.setAlignment(alignment)
+            player.sendHumanizedActionBar(alignment.name)
             notifyWindows()
         }
     }
@@ -97,8 +99,8 @@ class EditTextMenu(private val displayId: UUID) {
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return
             val display = textDisplay() ?: return
-            val billboards = Display.Billboard.entries
-            display.setBillboard(billboards[(display.billboard.ordinal + 1) % billboards.size])
+            val billboard = display.cycleBillboard()
+            player.sendHumanizedActionBar(billboard.name)
             notifyWindows()
         }
     }
