@@ -213,12 +213,15 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
             (oldLocation.z - origin.z).toFloat() + oldTranslation.z
         )
         val transformation = display.transformation
-        display.teleport(origin)
-        display.transformation = Transformation(
-            translation,
-            transformation.leftRotation,
-            transformation.scale,
-            transformation.rightRotation
+        TransformationUpdates.writeTarget(
+            display,
+            origin,
+            Transformation(
+                translation,
+                transformation.leftRotation,
+                transformation.scale,
+                transformation.rightRotation
+            )
         )
     }
 

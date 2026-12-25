@@ -13,10 +13,11 @@ class BrightnessInputWindow(private val displayId: UUID) {
             initialText = initialBrightness.toString(),
             title = "Brightness",
             validator = { value -> value.toIntOrNull()?.let { it in 0..15 } == true },
-            onConfirm = { _, value ->
+            onConfirm = { menuPlayer, value ->
                 val target = Bukkit.getEntity(displayId) as? Display ?: return@AnvilInputWindow
                 val brightness = value.toInt()
                 target.brightness = Display.Brightness(brightness, brightness)
+                menuPlayer.closeInventory()
             }
         ).open(player)
     }

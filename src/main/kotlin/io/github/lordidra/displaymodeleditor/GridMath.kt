@@ -9,25 +9,35 @@ import kotlin.math.round
 
 object GridMath {
 
-    /** A world origin and orthonormal basis captured by value for one drag. */
+    /** A world origin and basis captured by value for one drag. */
     class GridFrame internal constructor(
         val world: World,
         origin: Vector3f,
         xAxis: Vector3f,
         yAxis: Vector3f,
-        zAxis: Vector3f
+        zAxis: Vector3f,
+        orthonormal: Boolean = true
     ) {
         private val originValue = Vector3f(origin)
-        private val xValue = normalized(Vector3f(xAxis))
-        private val yValue = normalized(Vector3f(yAxis))
-        private val zValue = normalized(Vector3f(zAxis))
+        private val xValue: Vector3f
+        private val yValue: Vector3f
+        private val zValue: Vector3f
+        private val inverseBasis: Matrix4f?
 
         init {
             require(originValue.isFinite()) { "Grid origin must be finite" }
-            require(absDot(xValue, yValue) < BASIS_EPSILON &&
-                absDot(xValue, zValue) < BASIS_EPSILON &&
-                absDot(yValue, zValue) < BASIS_EPSILON
-            ) { "Grid basis must be orthonormal" }
+            xValue = normalized(Vector3f(xAxis))
+            yValue = normalized(Vector3f(yAxis))
+            zValue = normalized(Vector3f(zAxis))
+            if (orthonormal) {
+                require(absDot(xValue, yValue) < BASIS_EPSILON &&
+                    absDot(xValue, zValue) < BASIS_EPSILON &&
+                    absDot(yValue, zValue) < BASIS_EPSILON
+                ) { "Grid basis must be orthonormal" }
+                inverseBasis = null
+            } else {
+                inverseBasis = invertedBasis(xValue, yValue, zValue)
+            }
         }
 
         val origin: Vector3f get() = Vector3f(originValue)
@@ -50,7 +60,12 @@ object GridMath {
 
         fun worldToGrid(worldPoint: Vector3f): Vector3f {
             val offset = Vector3f(worldPoint).sub(originValue)
-            return Vector3f(offset.dot(xValue), offset.dot(yValue), offset.dot(zValue))
+            val inverse = inverseBasis
+            return if (inverse == null) {
+                Vector3f(offset.dot(xValue), offset.dot(yValue), offset.dot(zValue))
+            } else {
+                Vector3f(offset).mulDirection(inverse)
+            }
         }
 
         fun gridToWorld(gridPoint: Vector3f): Vector3f = Vector3f(originValue)
@@ -91,6 +106,20 @@ object GridMath {
         )
     }
 
+    /** Captures normalized, non-orthogonal matrix columns without changing their directions. */
+    @JvmStatic
+    fun rawLocalFrame(origin: Location, basis: Matrix4f): GridFrame {
+        val world = requireNotNull(origin.world) { "Grid origin must have a world" }
+        return GridFrame(
+            world,
+            Vector3f(origin.x.toFloat(), origin.y.toFloat(), origin.z.toFloat()),
+            Vector3f(1.0f, 0.0f, 0.0f).mulDirection(basis),
+            Vector3f(0.0f, 1.0f, 0.0f).mulDirection(basis),
+            Vector3f(0.0f, 0.0f, 1.0f).mulDirection(basis),
+            orthonormal = false
+        )
+    }
+
     @JvmStatic
     fun snapScalar(value: Float, size: Float): Float {
         require(value.isFinite()) { "Grid value must be finite" }
@@ -126,9 +155,28 @@ object GridMath {
         return frame.gridToWorld(gridPoint)
     }
 
-    /** Snaps an absolute dimensionless scale component; scale limits remain the caller's responsibility. */
+    /** Snaps a nonzero scale; rounded zero, nonfinite, and sign-changing results use [component]. */
     @JvmStatic
-    fun snapScale(component: Float, size: Float): Float = snapScalar(component, size)
+    fun snapScale(component: Float, size: Float): Float {
+        require(component.isFinite() && component != 0.0f) { "Scale component must be finite and non-zero" }
+        val snapped = snapScalar(component, size)
+        val sameSign = (snapped < 0.0f) == (component < 0.0f)
+        return if (snapped.isFinite() && snapped != 0.0f && sameSign) snapped else component
+    }
+
+    private fun invertedBasis(x: Vector3f, y: Vector3f, z: Vector3f): Matrix4f {
+        val basis = Matrix4f()
+            .set(0, 0, x.x).set(0, 1, x.y).set(0, 2, x.z)
+            .set(1, 0, y.x).set(1, 1, y.y).set(1, 2, y.z)
+            .set(2, 0, z.x).set(2, 1, z.y).set(2, 2, z.z)
+        val inverse = basis.invert()
+        for (column in 0..3) {
+            for (row in 0..3) {
+                require(inverse.get(column, row).isFinite()) { "Grid basis must be invertible" }
+            }
+        }
+        return inverse
+    }
 
     private fun normalized(vector: Vector3f): Vector3f {
         require(vector.isFinite() && vector.lengthSquared() > AXIS_EPSILON) {
