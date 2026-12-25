@@ -1,0 +1,714 @@
+package io.github.lordidra.displaymodeleditor
+
+import io.github.pylonmc.rebar.block.BlockStorage
+import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
+import io.github.pylonmc.rebar.item.RebarItem
+import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
+import org.bukkit.Bukkit
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.block.Block
+import org.bukkit.entity.Display
+import org.bukkit.entity.ItemDisplay
+import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerItemHeldEvent
+import org.bukkit.event.player.PlayerMoveEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerRespawnEvent
+import org.bukkit.event.player.PlayerTeleportEvent
+import org.bukkit.event.server.PluginDisableEvent
+import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.java.JavaPlugin
+import org.bukkit.scheduler.BukkitTask
+import org.bukkit.util.BoundingBox
+import org.bukkit.util.Transformation
+import org.joml.AxisAngle4f
+import org.joml.Matrix4f
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.round
+import kotlin.math.sin
+
+private enum class RotateAxis(val direction: Vector3f, val material: Material) {
+    X_POSITIVE(Vector3f(1.0f, 0.0f, 0.0f), Material.RED_CONCRETE),
+    X_NEGATIVE(Vector3f(-1.0f, 0.0f, 0.0f), Material.RED_CONCRETE),
+    Y_POSITIVE(Vector3f(0.0f, 1.0f, 0.0f), Material.GREEN_CONCRETE),
+    Y_NEGATIVE(Vector3f(0.0f, -1.0f, 0.0f), Material.GREEN_CONCRETE),
+    Z_POSITIVE(Vector3f(0.0f, 0.0f, 1.0f), Material.BLUE_CONCRETE),
+    Z_NEGATIVE(Vector3f(0.0f, 0.0f, -1.0f), Material.BLUE_CONCRETE)
+}
+
+private data class RotationCursorRay(val origin: Vector3f, val direction: Vector3f)
+
+private data class RotationBasis(val u: Vector3f, val v: Vector3f)
+
+private data class RotationAngle(val value: Float, val fromDirection: Boolean)
+
+private data class RotationAxisHit(val axis: RotateAxis, val distanceSquared: Float)
+
+private data class ActiveRotation(
+    val axis: RotateAxis,
+    val mode: TranslationMode,
+    val initialLeftRotation: Quaternionf,
+    val initialLinear: Matrix4f,
+    val localCenter: Vector3f,
+    val center: Vector3f,
+    val axisVector: Vector3f,
+    val basis: RotationBasis,
+    val startAngle: Float,
+    var expectedMatrix: Matrix4f,
+    var previousAngle: Float?,
+    var previousFromDirection: Boolean,
+    var accumulatedAngle: Float = 0.0f,
+    var appliedAngle: Float = 0.0f
+)
+
+private data class RotationSession(
+    val player: Player,
+    val targetId: UUID,
+    val origin: Location,
+    val axes: MutableMap<RotateAxis, ItemDisplay> = mutableMapOf(),
+    val points: MutableList<ItemDisplay> = mutableListOf()
+) {
+    var hoveredAxis: RotateAxis? = null
+    var active: ActiveRotation? = null
+}
+
+class RotationManager(private val plugin: JavaPlugin) : Listener {
+    private val sessions = mutableMapOf<UUID, RotationSession>()
+    private var updateTask: BukkitTask? = null
+
+    init {
+        plugin.server.pluginManager.registerEvents(this, plugin)
+        updateTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable {
+            plugin.server.onlinePlayers.forEach(::updatePlayer)
+        }, 0L, UPDATE_PERIOD_TICKS)
+    }
+
+    fun onRightClick(player: Player) {
+        sessions[player.uniqueId]?.let { session ->
+            if (!validSession(session)) clear(player.uniqueId)
+        }
+        val current = sessions[player.uniqueId]
+        if (current?.active != null) {
+            stopActive(current)
+            updatePlayer(player)
+            return
+        }
+
+        val ray = cursorRay(player.eyeLocation)
+        if (current != null) {
+            val hit = findRotationAxisHit(current, ray)
+            if (hit != null) {
+                val display = targetDisplay(current) ?: return
+                val matrix = DisplayRaycast.transformationMatrix(display)
+                val mode = rotateTool(player)?.currentMode() ?: TranslationMode.GLOBAL
+                val axisVector = axisDirection(hit.axis, matrix, mode) ?: return
+                val center = displayCenter(display, matrix)
+                val basis = rotationBasis(axisVector)
+                val startAngle = rayRotationAngle(ray, center, axisVector, basis) ?: return
+                current.active = ActiveRotation(
+                    axis = hit.axis,
+                    mode = mode,
+                    initialLeftRotation = Quaternionf().set(display.transformation.leftRotation),
+                    initialLinear = linearMatrix(matrix),
+                    localCenter = localBoundsCenter(display),
+                    center = center,
+                    axisVector = axisVector,
+                    basis = basis,
+                    startAngle = startAngle.value,
+                    expectedMatrix = Matrix4f(matrix),
+                    previousAngle = startAngle.value,
+                    previousFromDirection = startAngle.fromDirection
+                )
+                current.hoveredAxis = hit.axis
+                updateAxes(current)
+                updatePoints(current)
+                updateOccluders(current)
+                return
+            }
+        }
+
+        val display = DisplayRaycast.raycastDisplays(
+            player.world,
+            player.eyeLocation,
+            player.eyeLocation.direction,
+            REACH
+        )?.display ?: return
+        if (current == null || current.targetId != display.uniqueId) {
+            clear(player.uniqueId)
+            createSession(player, display)
+        }
+        updatePlayer(player)
+    }
+
+    fun onLeftClick(player: Player) {
+        clear(player.uniqueId)
+    }
+
+    private fun updatePlayer(player: Player) {
+        if (rotateTool(player) == null) {
+            clear(player.uniqueId)
+            return
+        }
+        val session = sessions[player.uniqueId] ?: return
+        if (!validSession(session)) {
+            clear(player.uniqueId)
+            return
+        }
+        if (session.active != null) {
+            rotateActive(player, player.eyeLocation)
+            return
+        }
+        session.hoveredAxis = findRotationAxisHit(session, cursorRay(player.eyeLocation))?.axis
+        updateAxes(session)
+        updateOccluders(session)
+    }
+
+    private fun createSession(player: Player, display: Display) {
+        if (DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) return
+        val origin = creatorOrigin(display) ?: return
+        normalizeOrigin(display, origin)
+        val session = RotationSession(player, display.uniqueId, origin)
+        RotateAxis.entries.forEach { axis ->
+            val item = DisplayModelEditor.temporaryDisplayManager.spawn(
+                player,
+                origin,
+                ItemStack(axis.material)
+            )
+            item.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+            item.brightness = Display.Brightness(DEFAULT_BRIGHTNESS, DEFAULT_BRIGHTNESS)
+            session.axes[axis] = item
+        }
+        sessions[player.uniqueId] = session
+    }
+
+    private fun creatorOrigin(display: Display): Location? {
+        val holderKey = display.persistentDataContainer.get(EntityHolderRebarBlock.blockKey) ?: return null
+        val holder = BlockStorage.getAs(DisplayModelCreatorBlock::class.java, holderKey) ?: return null
+        return DisplayFactory.modelOrigin(holder)
+    }
+
+    private fun normalizeOrigin(display: Display, origin: Location) {
+        val oldLocation = display.location
+        if (oldLocation.world != origin.world) return
+        val oldTranslation = display.transformation.translation
+        val translation = Vector3f(
+            (oldLocation.x - origin.x).toFloat() + oldTranslation.x,
+            (oldLocation.y - origin.y).toFloat() + oldTranslation.y,
+            (oldLocation.z - origin.z).toFloat() + oldTranslation.z
+        )
+        val transformation = display.transformation
+        display.teleport(origin)
+        display.transformation = Transformation(
+            translation,
+            transformation.leftRotation,
+            transformation.scale,
+            transformation.rightRotation
+        )
+    }
+
+    private fun validSession(session: RotationSession): Boolean {
+        val player = session.player
+        if (!player.isOnline || rotateTool(player) == null) return false
+        val display = targetDisplay(session) ?: return false
+        if (display.world != player.world || display.world != session.origin.world) return false
+        if (DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) return false
+        if (display.location.distanceSquared(session.origin) > LOCATION_EPSILON) return false
+        val center = displayCenter(display, DisplayRaycast.transformationMatrix(display))
+        if (!center.isFinite()) return false
+        val eye = player.eyeLocation
+        val offset = Vector3f(center).sub(
+            eye.x.toFloat(),
+            eye.y.toFloat(),
+            eye.z.toFloat()
+        )
+        return offset.lengthSquared() <= (REACH * REACH).toFloat()
+    }
+
+    private fun targetDisplay(session: RotationSession): Display? =
+        Bukkit.getEntity(session.targetId) as? Display
+
+    private fun rotateTool(player: Player): RotateTool? = RebarItem.fromStack(
+        player.inventory.itemInMainHand,
+        RotateTool::class.java
+    )
+
+    private fun updateAxes(session: RotationSession) {
+        val display = targetDisplay(session) ?: return
+        val active = session.active
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val center = active?.center ?: displayCenter(display, matrix)
+        val bounds = DisplayRaycast.bounds(display)
+        val length = axisLength(matrix, bounds)
+        val thickness = axisThickness(matrix, bounds)
+        val origin = Vector3f(
+            session.origin.x.toFloat(),
+            session.origin.y.toFloat(),
+            session.origin.z.toFloat()
+        )
+        val mode = active?.mode ?: rotateTool(session.player)?.currentMode() ?: TranslationMode.GLOBAL
+        RotateAxis.entries.forEach { axis ->
+            val item = session.axes[axis] ?: return@forEach
+            val direction = if (active != null && active.axis == axis) {
+                active.axisVector
+            } else {
+                axisDirection(axis, matrix, mode) ?: return@forEach
+            }
+            val midpoint = Vector3f(center).add(Vector3f(direction).mul(length * 0.5f))
+            val translation = Vector3f(midpoint).sub(origin)
+            val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction)
+            item.teleport(session.origin)
+            item.transformation = Transformation(
+                translation,
+                AxisAngle4f(rotation),
+                Vector3f(thickness * 2.0f, length * 2.0f, thickness * 2.0f),
+                AxisAngle4f()
+            )
+            val brightness = when (axis) {
+                active?.axis -> ACTIVE_BRIGHTNESS
+                session.hoveredAxis -> HOVER_BRIGHTNESS
+                else -> DEFAULT_BRIGHTNESS
+            }
+            item.brightness = Display.Brightness(brightness, brightness)
+        }
+    }
+
+    private fun updatePoints(session: RotationSession) {
+        val active = session.active ?: return
+        val display = targetDisplay(session) ?: return
+        if (session.points.isEmpty()) {
+            repeat(POINT_COUNT) {
+                val point = DisplayModelEditor.temporaryDisplayManager.spawn(
+                    session.player,
+                    session.origin,
+                    ItemStack(active.axis.material)
+                )
+                point.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+                point.brightness = Display.Brightness(ACTIVE_BRIGHTNESS, ACTIVE_BRIGHTNESS)
+                session.points.add(point)
+            }
+        }
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val bounds = DisplayRaycast.bounds(display)
+        val radius = axisLength(matrix, bounds)
+        val pointSize = axisThickness(matrix, bounds) * 2.0f
+        val origin = Vector3f(
+            session.origin.x.toFloat(),
+            session.origin.y.toFloat(),
+            session.origin.z.toFloat()
+        )
+        session.points.forEachIndexed { index, item ->
+            val angle = active.startAngle + index * ANGLE_STEP
+            val offset = Vector3f(active.basis.u).mul(cos(angle.toDouble()).toFloat())
+                .add(Vector3f(active.basis.v).mul(sin(angle.toDouble()).toFloat()))
+                .mul(radius)
+            val point = Vector3f(active.center).add(offset)
+            item.teleport(session.origin)
+            item.transformation = Transformation(
+                Vector3f(point).sub(origin),
+                AxisAngle4f(),
+                Vector3f(pointSize),
+                AxisAngle4f()
+            )
+        }
+    }
+
+    private fun removePoints(session: RotationSession) {
+        session.points.forEach { point ->
+            DisplayModelEditor.temporaryDisplayManager.remove(session.player, point)
+        }
+        session.points.clear()
+    }
+
+    private fun stopActive(session: RotationSession) {
+        session.active = null
+        removePoints(session)
+    }
+
+    private fun localBoundsCenter(display: Display): Vector3f {
+        val bounds = DisplayRaycast.bounds(display)
+        return Vector3f(
+            ((bounds.min.x + bounds.max.x) * 0.5).toFloat(),
+            ((bounds.min.y + bounds.max.y) * 0.5).toFloat(),
+            ((bounds.min.z + bounds.max.z) * 0.5).toFloat()
+        )
+    }
+
+    private fun displayCenter(display: Display, matrix: Matrix4f): Vector3f {
+        val center = localBoundsCenter(display).mulPosition(matrix)
+        return center.add(
+            display.location.x.toFloat(),
+            display.location.y.toFloat(),
+            display.location.z.toFloat()
+        )
+    }
+
+    private fun linearMatrix(matrix: Matrix4f): Matrix4f =
+        Matrix4f(matrix).setTranslation(0.0f, 0.0f, 0.0f)
+
+    private fun axisDirection(axis: RotateAxis, matrix: Matrix4f, mode: TranslationMode): Vector3f? {
+        val direction = Vector3f(axis.direction)
+        if (mode == TranslationMode.LOCAL) direction.mulDirection(matrix)
+        if (!direction.isFinite() || direction.lengthSquared() < AXIS_EPSILON) return null
+        return direction.normalize()
+    }
+
+    private fun rotationBasis(axis: Vector3f): RotationBasis {
+        val helper = if (abs(axis.y) < 0.9f) Vector3f(0.0f, 1.0f, 0.0f) else Vector3f(1.0f, 0.0f, 0.0f)
+        val u = Vector3f(axis).cross(helper).normalize()
+        val v = Vector3f(axis).cross(u).normalize()
+        return RotationBasis(u, v)
+    }
+
+    private fun cursorRay(location: Location): RotationCursorRay {
+        val direction = location.direction
+        if (direction.lengthSquared() == 0.0) direction.setX(1.0)
+        direction.normalize()
+        return RotationCursorRay(
+            Vector3f(location.x.toFloat(), location.y.toFloat(), location.z.toFloat()),
+            Vector3f(direction.x.toFloat(), direction.y.toFloat(), direction.z.toFloat()).normalize()
+        )
+    }
+
+    private fun findRotationAxisHit(session: RotationSession, ray: RotationCursorRay): RotationAxisHit? {
+        val display = targetDisplay(session) ?: return null
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val center = displayCenter(display, matrix)
+        val length = axisLength(matrix, DisplayRaycast.bounds(display))
+        val mode = rotateTool(session.player)?.currentMode() ?: TranslationMode.GLOBAL
+        return RotateAxis.entries.mapNotNull { axis ->
+            val direction = axisDirection(axis, matrix, mode) ?: return@mapNotNull null
+            val scalar = closestAxisScalar(ray, center, direction) ?: return@mapNotNull null
+            val clampedScalar = scalar.coerceIn(0.0f, length)
+            val axisPoint = Vector3f(center).add(Vector3f(direction).mul(clampedScalar))
+            val rayScalar = Vector3f(axisPoint).sub(ray.origin).dot(ray.direction)
+            if (rayScalar < 0.0f || rayScalar > REACH.toFloat()) return@mapNotNull null
+            val rayPoint = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(rayScalar))
+            val distanceSquared = axisPoint.distanceSquared(rayPoint)
+            if (distanceSquared > AXIS_HIT_RADIUS * AXIS_HIT_RADIUS) return@mapNotNull null
+            RotationAxisHit(axis, distanceSquared)
+        }.minByOrNull { it.distanceSquared }
+    }
+
+    private fun axisLength(matrix: Matrix4f, bounds: BoundingBox): Float {
+        val size = displaySize(matrix, bounds)
+        return (0.5 * ln(1.0 + size * 4.0)).coerceIn(0.35, 1.2).toFloat()
+    }
+
+    private fun axisThickness(matrix: Matrix4f, bounds: BoundingBox): Float {
+        val size = displaySize(matrix, bounds)
+        return (0.04 * ln(1.0 + size * 10.0)).coerceIn(0.02, 0.08).toFloat()
+    }
+
+    private fun displaySize(matrix: Matrix4f, bounds: BoundingBox): Float {
+        val scale = matrix.getScale(Vector3f())
+        val localSize = maxOf(
+            bounds.max.x - bounds.min.x,
+            bounds.max.y - bounds.min.y,
+            bounds.max.z - bounds.min.z
+        )
+        return (localSize * maxOf(scale.x, scale.y, scale.z)).toFloat()
+    }
+
+    private fun closestAxisScalar(ray: RotationCursorRay, center: Vector3f, axisDirection: Vector3f): Float? {
+        val offset = Vector3f(center).sub(ray.origin)
+        val dot = axisDirection.dot(ray.direction)
+        val denominator = 1.0f - dot * dot
+        if (denominator < 0.02f || !denominator.isFinite()) return null
+        val scalar = (dot * ray.direction.dot(offset) - axisDirection.dot(offset)) / denominator
+        return scalar.takeIf { it.isFinite() }
+    }
+
+    private fun rayRotationAngle(
+        ray: RotationCursorRay,
+        center: Vector3f,
+        axis: Vector3f,
+        basis: RotationBasis
+    ): RotationAngle? {
+        val denominator = ray.direction.dot(axis)
+        if (!denominator.isFinite()) return null
+        if (abs(denominator) >= RAY_PLANE_EPSILON) {
+            val distance = Vector3f(center).sub(ray.origin).dot(axis) / denominator
+            if (distance < 0.0f || !distance.isFinite()) return null
+            val point = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(distance))
+            val offset = Vector3f(point).sub(center)
+            if (offset.lengthSquared() < ANGLE_RADIUS_EPSILON * ANGLE_RADIUS_EPSILON) return null
+            val angle = atan2(offset.dot(basis.v).toDouble(), offset.dot(basis.u).toDouble()).toFloat()
+            return RotationAngle(angle, false).takeIf { it.value.isFinite() }
+        }
+        val x = ray.direction.dot(basis.u)
+        val y = ray.direction.dot(basis.v)
+        if (x * x + y * y < ANGLE_RADIUS_EPSILON * ANGLE_RADIUS_EPSILON) return null
+        val angle = atan2(y.toDouble(), x.toDouble()).toFloat()
+        return RotationAngle(angle, true).takeIf { it.value.isFinite() }
+    }
+
+    private fun updateOccluders(session: RotationSession, eye: Location = session.player.eyeLocation) {
+        val owner = ownerKey(session.player.uniqueId)
+        val axis = session.active?.axis ?: session.hoveredAxis
+        if (axis == null) {
+            DisplayModelEditor.occluderManager.clear(owner)
+            return
+        }
+        val display = targetDisplay(session)
+        if (display == null) {
+            DisplayModelEditor.occluderManager.clear(owner)
+            return
+        }
+        if (eye.world != display.world) {
+            DisplayModelEditor.occluderManager.clear(owner)
+            return
+        }
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val center = session.active?.center ?: displayCenter(display, matrix)
+        DisplayModelEditor.occluderManager.update(owner, occludingBlocks(eye, center))
+    }
+
+    private fun occludingBlocks(eye: Location, target: Vector3f): Set<Block> {
+        val world = eye.world
+        val start = Vector3f(eye.x.toFloat(), eye.y.toFloat(), eye.z.toFloat())
+        val offset = Vector3f(target).sub(start)
+        val distance = offset.length()
+        if (distance == 0.0f || !distance.isFinite()) return emptySet()
+        val direction = Vector3f(offset).div(distance)
+        val rayLength = distance.coerceAtMost(REACH.toFloat())
+        val steps = ceil(rayLength / OCCLUDER_STEP).toInt().coerceAtLeast(1)
+        val stepDistance = rayLength / steps
+        val blocks = linkedSetOf<Block>()
+        for (step in 0..steps) {
+            val point = Vector3f(start).add(Vector3f(direction).mul(step * stepDistance))
+            val block = world.getBlockAt(
+                floor(point.x.toDouble()).toInt(),
+                floor(point.y.toDouble()).toInt(),
+                floor(point.z.toDouble()).toInt()
+            )
+            if (block.type.isSolid) blocks.add(block)
+        }
+        return blocks
+    }
+
+    private fun ownerKey(playerId: UUID): String = "rotation:$playerId"
+
+    private fun clear(playerId: UUID) {
+        DisplayModelEditor.occluderManager.clear(ownerKey(playerId))
+        val session = sessions.remove(playerId) ?: return
+        session.axes.values.forEach { display ->
+            DisplayModelEditor.temporaryDisplayManager.remove(session.player, display)
+        }
+        removePoints(session)
+    }
+
+    private fun rotateActive(player: Player, eye: Location) {
+        val session = sessions[player.uniqueId] ?: return
+        val active = session.active ?: return
+        if (!validSession(session)) {
+            clear(player.uniqueId)
+            return
+        }
+        val display = targetDisplay(session) ?: return
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        if (!matricesEqual(matrix, active.expectedMatrix)) {
+            rebaseActive(session, display, eye)
+        } else {
+            val angle = rayRotationAngle(cursorRay(eye), active.center, active.axisVector, active.basis)
+            if (angle == null) {
+                active.previousAngle = null
+            } else {
+                val previous = active.previousAngle
+                val sourceChanged = active.previousFromDirection != angle.fromDirection
+                if (previous == null || sourceChanged) {
+                    rebaseActive(session, display, eye, angle)
+                } else {
+                    val rawDelta = angle.value - previous
+                    val delta = atan2(sin(rawDelta.toDouble()), cos(rawDelta.toDouble())).toFloat()
+                    if (abs(delta) > MAX_ANGLE_DELTA) {
+                        rebaseActive(session, display, eye, angle)
+                    } else {
+                        active.previousAngle = angle.value
+                        active.previousFromDirection = angle.fromDirection
+                        acceptDelta(session, display, active, delta)
+                    }
+                }
+            }
+        }
+        updateAxes(session)
+        updatePoints(session)
+        updateOccluders(session, eye)
+    }
+
+    private fun rebaseActive(
+        session: RotationSession,
+        display: Display,
+        eye: Location,
+        angle: RotationAngle? = null
+    ) {
+        val active = session.active ?: return
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val axisVector = axisDirection(active.axis, matrix, active.mode)
+        if (axisVector == null) {
+            stopActive(session)
+            return
+        }
+        val center = displayCenter(display, matrix)
+        val basis = rotationBasis(axisVector)
+        val cursorAngle = angle ?: rayRotationAngle(cursorRay(eye), center, axisVector, basis)
+        val transformation = display.transformation
+        session.active = ActiveRotation(
+            axis = active.axis,
+            mode = active.mode,
+            initialLeftRotation = Quaternionf().set(transformation.leftRotation),
+            initialLinear = linearMatrix(matrix),
+            localCenter = localBoundsCenter(display),
+            center = center,
+            axisVector = axisVector,
+            basis = basis,
+            startAngle = cursorAngle?.value ?: active.startAngle,
+            expectedMatrix = Matrix4f(matrix),
+            previousAngle = cursorAngle?.value,
+            previousFromDirection = cursorAngle?.fromDirection ?: active.previousFromDirection
+        )
+    }
+
+    private fun matricesEqual(first: Matrix4f, second: Matrix4f): Boolean {
+        for (row in 0..3) {
+            for (column in 0..3) {
+                if (abs(first.get(row, column) - second.get(row, column)) > MATRIX_EPSILON) return false
+            }
+        }
+        return true
+    }
+
+    private fun acceptDelta(
+        session: RotationSession,
+        display: Display,
+        active: ActiveRotation,
+        delta: Float
+    ) {
+        var accumulated = active.accumulatedAngle + delta
+        var snapped = round(accumulated / ANGLE_STEP) * ANGLE_STEP
+        val turns = floor((accumulated + HALF_TURN).toDouble() / FULL_TURN).toInt()
+        if (turns != 0) {
+            val wrap = turns * FULL_TURN
+            accumulated -= wrap
+            snapped -= wrap
+            active.appliedAngle -= wrap
+        }
+        active.accumulatedAngle = accumulated
+        if (snapped != active.appliedAngle) {
+            applyRotation(session, display, active, snapped)
+            active.appliedAngle = snapped
+        }
+    }
+
+    /** Applies Q*L and compensates translation so the transformed local bounds center stays fixed. */
+    private fun applyRotation(
+        session: RotationSession,
+        display: Display,
+        active: ActiveRotation,
+        angle: Float
+    ) {
+        val transformation = display.transformation
+        val centerOffset = Vector3f(active.localCenter).mulPosition(active.initialLinear)
+        val previousDelta = Quaternionf().rotationAxis(active.appliedAngle, active.axisVector)
+        val nextDelta = Quaternionf().rotationAxis(angle, active.axisVector)
+        val translation = Vector3f(transformation.translation)
+            .add(Vector3f(centerOffset).rotate(previousDelta))
+            .sub(Vector3f(centerOffset).rotate(nextDelta))
+        val leftRotation = Quaternionf(nextDelta).mul(active.initialLeftRotation)
+        display.teleport(session.origin)
+        display.transformation = Transformation(
+            translation,
+            leftRotation,
+            transformation.scale,
+            transformation.rightRotation
+        )
+        active.expectedMatrix = DisplayRaycast.transformationMatrix(display)
+    }
+
+    @EventHandler
+    fun onMove(event: PlayerMoveEvent) {
+        if (event is PlayerTeleportEvent) return
+        val eye = event.to.clone().add(0.0, event.player.eyeHeight, 0.0)
+        rotateActive(event.player, eye)
+    }
+
+    @EventHandler
+    fun onScroll(event: PlayerItemHeldEvent) {
+        val tool = RebarItem.fromStack(
+            event.player.inventory.getItem(event.previousSlot),
+            RotateTool::class.java
+        ) ?: return
+        clear(event.player.uniqueId)
+        if (!event.player.isSneaking) return
+        event.isCancelled = true
+        tool.toggleMode()
+    }
+
+    @EventHandler
+    fun onInventoryChange(event: PlayerInventorySlotChangeEvent) {
+        if (event.slot != event.player.inventory.heldItemSlot) return
+        val previous = RebarItem.fromStack(event.oldItemStack, RotateTool::class.java) ?: return
+        val current = RebarItem.fromStack(event.newItemStack, RotateTool::class.java)
+        if (current == null || current.currentMode() != previous.currentMode()) clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPlayerQuit(event: PlayerQuitEvent) {
+        clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPlayerChangedWorld(event: PlayerChangedWorldEvent) {
+        clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPlayerTeleport(event: PlayerTeleportEvent) {
+        clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPlayerRespawn(event: PlayerRespawnEvent) {
+        clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPluginDisable(event: PluginDisableEvent) {
+        if (event.plugin != plugin) return
+        updateTask?.cancel()
+        updateTask = null
+        sessions.keys.toList().forEach(::clear)
+        DisplayModelEditor.occluderManager.clearAll()
+    }
+
+    companion object {
+        private const val REACH = 5.0
+        private const val LOCATION_EPSILON = 0.0001
+        private const val MATRIX_EPSILON = 0.0001f
+        private const val RAY_PLANE_EPSILON = 0.1f
+        private const val ANGLE_RADIUS_EPSILON = 0.001f
+        private const val AXIS_EPSILON = 0.000001f
+        private const val MAX_ANGLE_DELTA = 1.0471976f
+        private const val AXIS_HIT_RADIUS = 0.12f
+        private const val DEFAULT_BRIGHTNESS = 5
+        private const val HOVER_BRIGHTNESS = 10
+        private const val ACTIVE_BRIGHTNESS = 15
+        private const val OCCLUDER_STEP = 0.1f
+        private const val UPDATE_PERIOD_TICKS = 2L
+        private const val POINT_COUNT = 16
+        private val ANGLE_STEP = (2.0 * Math.PI / POINT_COUNT).toFloat()
+        private val FULL_TURN = POINT_COUNT * ANGLE_STEP
+        private val HALF_TURN = FULL_TURN / 2.0f
+    }
+}

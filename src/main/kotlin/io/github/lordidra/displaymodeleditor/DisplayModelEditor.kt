@@ -18,6 +18,8 @@ class DisplayModelEditor : JavaPlugin(), RebarAddon {
         selectionManager = DisplaySelectionManager(this)
         occluderManager = OccluderManager()
         translationManager = TranslationManager(this)
+        scalingManager = ScalingManager(this)
+        rotationManager = RotationManager(this)
         EditorCategory.initialize()
         Items.initialize()
         FooterCleanup.initialize(this)
@@ -37,6 +39,10 @@ class DisplayModelEditor : JavaPlugin(), RebarAddon {
         lateinit var occluderManager: OccluderManager
             private set
         lateinit var translationManager: TranslationManager
+            private set
+        lateinit var scalingManager: ScalingManager
+            private set
+        lateinit var rotationManager: RotationManager
             private set
     }
 }

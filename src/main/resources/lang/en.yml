@@ -11,6 +11,10 @@ item:
     name: "Edit Text"
   translate:
     name: "Translate"
+  scale:
+    name: "Scale"
+  rotate:
+    name: "Rotate"
 
 gui:
   change_material: "Change material"
@@ -42,6 +46,16 @@ lore:
   translate:
     description: "<arrow> Move displays along an axis"
     start: "<arrow> <insn>Right click an axis</insn> to start translating"
+    stop: "<arrow> <insn>Right click again</insn> to stop"
+    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
+  scale:
+    description: "<arrow> Scale displays along an axis"
+    start: "<arrow> <insn>Right click an axis</insn> to start scaling"
+    stop: "<arrow> <insn>Right click again</insn> to stop"
+    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
+  rotate:
+    description: "<arrow> Rotate displays around an axis"
+    start: "<arrow> <insn>Right click an axis</insn> to start rotating"
     stop: "<arrow> <insn>Right click again</insn> to stop"
     cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
   alignment:

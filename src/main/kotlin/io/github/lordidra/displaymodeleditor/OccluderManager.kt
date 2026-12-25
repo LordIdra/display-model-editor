@@ -37,7 +37,6 @@ class OccluderManager {
         val existing = entries[block]
         if (existing != null) {
             existing.owners.add(owner)
-            block.blockData = existing.temporary
             return
         }
         val original = block.blockData.clone()

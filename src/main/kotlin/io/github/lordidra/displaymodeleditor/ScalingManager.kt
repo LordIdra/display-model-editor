@@ -1,0 +1,676 @@
+package io.github.lordidra.displaymodeleditor
+
+import io.github.pylonmc.rebar.block.BlockStorage
+import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
+import io.github.pylonmc.rebar.item.RebarItem
+import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
+import org.bukkit.Bukkit
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.block.Block
+import org.bukkit.entity.Display
+import org.bukkit.entity.ItemDisplay
+import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerItemHeldEvent
+import org.bukkit.event.player.PlayerMoveEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.server.PluginDisableEvent
+import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.java.JavaPlugin
+import org.bukkit.scheduler.BukkitTask
+import org.bukkit.util.BoundingBox
+import org.bukkit.util.Transformation
+import org.joml.AxisAngle4f
+import org.joml.Matrix4f
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.ln
+
+private enum class ScaleAxis(val direction: Vector3f, val material: Material) {
+    X_POSITIVE(Vector3f(1.0f, 0.0f, 0.0f), Material.RED_CONCRETE),
+    X_NEGATIVE(Vector3f(-1.0f, 0.0f, 0.0f), Material.RED_CONCRETE),
+    Y_POSITIVE(Vector3f(0.0f, 1.0f, 0.0f), Material.GREEN_CONCRETE),
+    Y_NEGATIVE(Vector3f(0.0f, -1.0f, 0.0f), Material.GREEN_CONCRETE),
+    Z_POSITIVE(Vector3f(0.0f, 0.0f, 1.0f), Material.BLUE_CONCRETE),
+    Z_NEGATIVE(Vector3f(0.0f, 0.0f, -1.0f), Material.BLUE_CONCRETE)
+}
+
+private data class ScalingCursorRay(val origin: Vector3f, val direction: Vector3f)
+
+private data class ScalingCameraBasis(val forward: Vector3f, val right: Vector3f, val up: Vector3f)
+
+private data class ScalingAxisHit(val axis: ScaleAxis, val distanceSquared: Float)
+
+private data class GizmoFrame(
+    val mode: TranslationMode,
+    val center: Vector3f,
+    val length: Float,
+    val thickness: Float,
+    val directions: Map<ScaleAxis, Vector3f>
+)
+
+private data class ActiveScaling(
+    val axis: ScaleAxis,
+    val frame: GizmoFrame,
+    val localCenter: Vector3f,
+    val initialScale: Float,
+    val planeNormal: Vector3f,
+    val initialRight: Vector3f,
+    val initialUp: Vector3f,
+    val axisVector: Vector3f,
+    val initialScalar: Float,
+    var expectedMatrix: Matrix4f
+)
+
+private data class ScalingSession(
+    val player: Player,
+    val targetId: UUID,
+    val origin: Location,
+    val axes: MutableMap<ScaleAxis, ItemDisplay> = mutableMapOf()
+) {
+    var hoveredAxis: ScaleAxis? = null
+    var active: ActiveScaling? = null
+}
+
+class ScalingManager(private val plugin: JavaPlugin) : Listener {
+    private val sessions = mutableMapOf<UUID, ScalingSession>()
+    private var updateTask: BukkitTask? = null
+
+    init {
+        plugin.server.pluginManager.registerEvents(this, plugin)
+        updateTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable {
+            plugin.server.onlinePlayers.forEach(::updatePlayer)
+        }, 0L, UPDATE_PERIOD_TICKS)
+    }
+
+    fun onRightClick(player: Player) {
+        val current = sessions[player.uniqueId]
+        if (current?.active != null) {
+            current.active = null
+            updatePlayer(player)
+            return
+        }
+
+        val ray = cursorRay(player.eyeLocation)
+        if (current != null) {
+            val hit = findScalingAxisHit(current, ray)
+            if (hit != null) {
+                val display = targetDisplay(current) ?: return
+                val mode = scaleTool(player)?.currentMode() ?: TranslationMode.GLOBAL
+                val frame = computeFrame(display, mode)
+                val axisVector = frame.directions[hit.axis] ?: return
+                val basis = cameraBasis(player.eyeLocation)
+                val initialScalar = startingScalar(ray, frame.center, basis, axisVector) ?: return
+                val transformation = display.transformation
+                current.active = ActiveScaling(
+                    hit.axis,
+                    frame,
+                    boundsCenter(DisplayRaycast.bounds(display)),
+                    sanitizeScale(scaleComponent(transformation.scale, hit.axis)),
+                    basis.forward,
+                    basis.right,
+                    basis.up,
+                    axisVector,
+                    initialScalar,
+                    DisplayRaycast.transformationMatrix(display)
+                )
+                current.hoveredAxis = hit.axis
+                updateAxes(current)
+                updateOccluders(current)
+                return
+            }
+        }
+
+        val display = DisplayRaycast.raycastDisplays(
+            player.world,
+            player.eyeLocation,
+            player.eyeLocation.direction,
+            REACH
+        )?.display ?: return
+        if (current == null || current.targetId != display.uniqueId) {
+            clear(player.uniqueId)
+            createSession(player, display)
+        }
+        updatePlayer(player)
+    }
+
+    fun onLeftClick(player: Player) {
+        clear(player.uniqueId)
+    }
+
+    private fun updatePlayer(player: Player) {
+        if (scaleTool(player) == null) {
+            clear(player.uniqueId)
+            return
+        }
+        val session = sessions[player.uniqueId] ?: return
+        if (!validSession(session)) {
+            clear(player.uniqueId)
+            return
+        }
+        if (session.active != null) {
+            scaleActive(player, player.eyeLocation)
+            return
+        }
+        session.hoveredAxis = findScalingAxisHit(session, cursorRay(player.eyeLocation))?.axis
+        updateAxes(session)
+        updateOccluders(session)
+    }
+
+    private fun createSession(player: Player, display: Display) {
+        if (DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) return
+        val origin = creatorOrigin(display) ?: return
+        normalizeOrigin(display, origin)
+        val session = ScalingSession(player, display.uniqueId, origin)
+        ScaleAxis.entries.forEach { spawnAxis(session, it) }
+        sessions[player.uniqueId] = session
+    }
+
+    private fun spawnAxis(session: ScalingSession, axis: ScaleAxis): ItemDisplay {
+        val item = DisplayModelEditor.temporaryDisplayManager.spawn(
+            session.player,
+            session.origin,
+            ItemStack(axis.material)
+        )
+        item.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+        item.brightness = Display.Brightness(DEFAULT_BRIGHTNESS, DEFAULT_BRIGHTNESS)
+        session.axes[axis] = item
+        return item
+    }
+
+    private fun creatorOrigin(display: Display): Location? {
+        val holderKey = display.persistentDataContainer.get(EntityHolderRebarBlock.blockKey) ?: return null
+        val holder = BlockStorage.getAs(DisplayModelCreatorBlock::class.java, holderKey) ?: return null
+        return DisplayFactory.modelOrigin(holder)
+    }
+
+    private fun normalizeOrigin(display: Display, origin: Location) {
+        val oldLocation = display.location
+        if (oldLocation.world != origin.world) return
+        val oldTranslation = display.transformation.translation
+        val translation = Vector3f(
+            (oldLocation.x - origin.x).toFloat() + oldTranslation.x,
+            (oldLocation.y - origin.y).toFloat() + oldTranslation.y,
+            (oldLocation.z - origin.z).toFloat() + oldTranslation.z
+        )
+        val transformation = display.transformation
+        display.teleport(origin)
+        display.transformation = Transformation(
+            translation,
+            transformation.leftRotation,
+            transformation.scale,
+            transformation.rightRotation
+        )
+    }
+
+    private fun validSession(session: ScalingSession): Boolean {
+        val player = session.player
+        if (!player.isOnline || scaleTool(player) == null) return false
+        val display = targetDisplay(session) ?: return false
+        if (display.world != player.world || display.world != session.origin.world) return false
+        if (display.location.distanceSquared(session.origin) > LOCATION_EPSILON_SQUARED) return false
+        return DisplayRaycast.TEMPORARY_TAG !in display.scoreboardTags
+    }
+
+    private fun targetDisplay(session: ScalingSession): Display? =
+        Bukkit.getEntity(session.targetId) as? Display
+
+    private fun scaleTool(player: Player): ScaleTool? = RebarItem.fromStack(
+        player.inventory.itemInMainHand,
+        ScaleTool::class.java
+    )
+
+    private fun currentFrame(session: ScalingSession, display: Display): GizmoFrame =
+        session.active?.frame ?: computeFrame(
+            display,
+            scaleTool(session.player)?.currentMode() ?: TranslationMode.GLOBAL
+        )
+
+    private fun computeFrame(display: Display, mode: TranslationMode): GizmoFrame {
+        val transformation = display.transformation
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val bounds = DisplayRaycast.bounds(display)
+        val directions = ScaleAxis.entries.mapNotNull { axis ->
+            axisDirection(axis, transformation, mode)?.let { axis to it }
+        }.toMap()
+        return GizmoFrame(
+            mode,
+            displayCenter(display, matrix),
+            axisLength(matrix, bounds),
+            axisThickness(matrix, bounds),
+            directions
+        )
+    }
+
+    private fun updateAxes(session: ScalingSession) {
+        val display = targetDisplay(session) ?: return
+        val frame = currentFrame(session, display)
+        val origin = Vector3f(
+            session.origin.x.toFloat(),
+            session.origin.y.toFloat(),
+            session.origin.z.toFloat()
+        )
+        ScaleAxis.entries.forEach { axis ->
+            val direction = frame.directions[axis]
+            if (direction == null) {
+                session.axes.remove(axis)?.let {
+                    DisplayModelEditor.temporaryDisplayManager.remove(session.player, it)
+                }
+                return@forEach
+            }
+            val item = session.axes[axis] ?: spawnAxis(session, axis)
+            val midpoint = Vector3f(frame.center).add(Vector3f(direction).mul(frame.length * 0.5f))
+            val translation = Vector3f(midpoint).sub(origin)
+            val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction)
+            item.teleport(session.origin)
+            item.transformation = Transformation(
+                translation,
+                AxisAngle4f(rotation),
+                Vector3f(frame.thickness * 2.0f, frame.length * 2.0f, frame.thickness * 2.0f),
+                AxisAngle4f()
+            )
+            val brightness = when (axis) {
+                session.active?.axis -> ACTIVE_BRIGHTNESS
+                session.hoveredAxis -> HOVER_BRIGHTNESS
+                else -> DEFAULT_BRIGHTNESS
+            }
+            item.brightness = Display.Brightness(brightness, brightness)
+        }
+    }
+
+    private fun displayCenter(display: Display, matrix: Matrix4f, location: Location = display.location): Vector3f {
+        val center = boundsCenter(DisplayRaycast.bounds(display)).mulPosition(matrix)
+        return center.add(location.x.toFloat(), location.y.toFloat(), location.z.toFloat())
+    }
+
+    private fun boundsCenter(bounds: BoundingBox): Vector3f = Vector3f(
+        ((bounds.min.x + bounds.max.x) * 0.5).toFloat(),
+        ((bounds.min.y + bounds.max.y) * 0.5).toFloat(),
+        ((bounds.min.z + bounds.max.z) * 0.5).toFloat()
+    )
+
+    private fun axisDirection(
+        axis: ScaleAxis,
+        transformation: Transformation,
+        mode: TranslationMode
+    ): Vector3f? {
+        val direction = Vector3f(axis.direction).mulDirection(
+            Matrix4f().rotate(transformation.leftRotation)
+        )
+        if (direction.lengthSquared() == 0.0f || !direction.isFinite()) return null
+        direction.normalize()
+        if (mode == TranslationMode.GLOBAL) {
+            if (abs(direction.dot(axis.direction)) < GLOBAL_AXIS_ALIGNMENT) return null
+            return Vector3f(axis.direction)
+        }
+        return direction
+    }
+
+    private fun cursorRay(location: Location): ScalingCursorRay {
+        val direction = location.direction
+        if (direction.lengthSquared() == 0.0) direction.setX(1.0)
+        direction.normalize()
+        return ScalingCursorRay(
+            Vector3f(location.x.toFloat(), location.y.toFloat(), location.z.toFloat()),
+            Vector3f(direction.x.toFloat(), direction.y.toFloat(), direction.z.toFloat()).normalize()
+        )
+    }
+
+    private fun findScalingAxisHit(session: ScalingSession, ray: ScalingCursorRay): ScalingAxisHit? {
+        val display = targetDisplay(session) ?: return null
+        val frame = currentFrame(session, display)
+        return frame.directions.mapNotNull { (axis, direction) ->
+            val scalar = closestAxisScalar(ray, frame.center, direction) ?: return@mapNotNull null
+            val clampedScalar = scalar.coerceIn(0.0f, frame.length)
+            val axisPoint = Vector3f(frame.center).add(Vector3f(direction).mul(clampedScalar))
+            val rayScalar = Vector3f(axisPoint).sub(ray.origin).dot(ray.direction)
+            if (rayScalar < 0.0f || rayScalar > REACH.toFloat()) return@mapNotNull null
+            val rayPoint = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(rayScalar))
+            val distanceSquared = axisPoint.distanceSquared(rayPoint)
+            if (distanceSquared > AXIS_HIT_RADIUS * AXIS_HIT_RADIUS) return@mapNotNull null
+            ScalingAxisHit(axis, distanceSquared)
+        }.minByOrNull { it.distanceSquared }
+    }
+
+    private fun axisLength(matrix: Matrix4f, bounds: BoundingBox): Float {
+        val size = displaySize(matrix, bounds)
+        return (0.5 * ln(1.0 + size * 4.0)).coerceIn(0.35, 1.2).toFloat()
+    }
+
+    private fun axisThickness(matrix: Matrix4f, bounds: BoundingBox): Float {
+        val size = displaySize(matrix, bounds)
+        return (0.04 * ln(1.0 + size * 10.0)).coerceIn(0.02, 0.08).toFloat()
+    }
+
+    private fun displaySize(matrix: Matrix4f, bounds: BoundingBox): Float {
+        val scale = matrix.getScale(Vector3f())
+        val localSize = maxOf(
+            bounds.max.x - bounds.min.x,
+            bounds.max.y - bounds.min.y,
+            bounds.max.z - bounds.min.z
+        )
+        val largestScale = maxOf(abs(scale.x), abs(scale.y), abs(scale.z))
+        return (localSize * largestScale).toFloat()
+    }
+
+    private fun closestAxisScalar(ray: ScalingCursorRay, center: Vector3f, axisDirection: Vector3f): Float? {
+        val offset = Vector3f(center).sub(ray.origin)
+        val dot = axisDirection.dot(ray.direction)
+        val denominator = 1.0f - dot * dot
+        if (denominator < 0.02f || !denominator.isFinite()) return null
+        val scalar = (dot * ray.direction.dot(offset) - axisDirection.dot(offset)) / denominator
+        return scalar.takeIf { it.isFinite() }
+    }
+
+    private fun updateOccluders(session: ScalingSession, eye: Location = session.player.eyeLocation) {
+        val axis = session.active?.axis ?: session.hoveredAxis
+        if (axis == null) {
+            restoreOccluders(session)
+            return
+        }
+        val display = targetDisplay(session) ?: return
+        val center = displayCenter(display, DisplayRaycast.transformationMatrix(display))
+        if (eye.world != display.world) {
+            restoreOccluders(session)
+            return
+        }
+        DisplayModelEditor.occluderManager.update(ownerKey(session), occludingBlocks(eye, center))
+    }
+
+    private fun occludingBlocks(eye: Location, target: Vector3f): Set<Block> {
+        val world = eye.world
+        val start = Vector3f(eye.x.toFloat(), eye.y.toFloat(), eye.z.toFloat())
+        val offset = Vector3f(target).sub(start)
+        val distance = offset.length()
+        if (distance == 0.0f || !distance.isFinite()) return emptySet()
+        val direction = Vector3f(offset).div(distance)
+        val steps = ceil(distance / OCCLUDER_STEP).toInt().coerceAtLeast(1)
+        val stepDistance = distance / steps
+        val blocks = linkedSetOf<Block>()
+        for (step in 0..steps) {
+            val point = Vector3f(start).add(Vector3f(direction).mul(step * stepDistance))
+            val block = world.getBlockAt(
+                floor(point.x.toDouble()).toInt(),
+                floor(point.y.toDouble()).toInt(),
+                floor(point.z.toDouble()).toInt()
+            )
+            if (block.type.isSolid) blocks.add(block)
+        }
+        return blocks
+    }
+
+    private fun ownerKey(session: ScalingSession): String = "scaling:${session.player.uniqueId}"
+
+    private fun restoreOccluders(session: ScalingSession) {
+        DisplayModelEditor.occluderManager.clear(ownerKey(session))
+    }
+
+    private fun clear(playerId: UUID) {
+        val session = sessions.remove(playerId) ?: return
+        restoreOccluders(session)
+        session.axes.values.forEach { display ->
+            DisplayModelEditor.temporaryDisplayManager.remove(session.player, display)
+        }
+    }
+
+    private fun scaleActive(player: Player, eye: Location) {
+        val session = sessions[player.uniqueId] ?: return
+        val active = session.active ?: return
+        if (!validSession(session)) {
+            clear(player.uniqueId)
+            return
+        }
+        val display = targetDisplay(session) ?: return
+        val currentMatrix = DisplayRaycast.transformationMatrix(display)
+        if (!matricesEqual(currentMatrix, active.expectedMatrix)) {
+            rebase(session, display, eye)
+            return
+        }
+        val ray = cursorRay(eye)
+        val scalar = if (abs(active.axisVector.dot(active.planeNormal)) > PLANE_AXIS_PARALLEL) {
+            fallbackScalar(active, ray)
+        } else {
+            rayPlaneScalar(ray, active.frame.center, active.planeNormal, active.axisVector)
+                ?: run {
+                    rebase(session, display, eye)
+                    return
+                }
+        }
+        val delta = scalar - active.initialScalar
+        if (!delta.isFinite() || abs(delta) > MAX_JUMP) {
+            rebase(session, display, eye)
+            return
+        }
+        val current = display.transformation
+        val scale = updatedScale(current, active, delta)
+        val linear = Matrix4f()
+            .rotate(current.leftRotation)
+            .scale(scale)
+            .rotate(current.rightRotation)
+        val scaledCenter = Vector3f(active.localCenter).mulPosition(linear)
+        val pivot = active.frame.center
+        val origin = session.origin
+        val translation = Vector3f(
+            pivot.x - origin.x.toFloat() - scaledCenter.x,
+            pivot.y - origin.y.toFloat() - scaledCenter.y,
+            pivot.z - origin.z.toFloat() - scaledCenter.z
+        )
+        display.teleport(session.origin)
+        display.transformation = Transformation(
+            translation,
+            current.leftRotation,
+            scale,
+            current.rightRotation
+        )
+        active.expectedMatrix = DisplayRaycast.transformationMatrix(display)
+        updateAxes(session)
+        updateOccluders(session, eye)
+    }
+
+    private fun updatedScale(current: Transformation, active: ActiveScaling, delta: Float): Vector3f {
+        val currentScale = current.scale
+        val scale = Vector3f(
+            sanitizeScale(currentScale.x),
+            sanitizeScale(currentScale.y),
+            sanitizeScale(currentScale.z)
+        )
+        val factor = exp(delta.toDouble() * SCALE_SPEED).toFloat()
+        if (!factor.isFinite() || factor <= 0.0f) return scale
+        val component = sanitizeScale(active.initialScale * factor)
+        setScaleComponent(scale, active.axis, component)
+        return scale
+    }
+
+    private fun scaleComponent(scale: Vector3f, axis: ScaleAxis): Float = when (axis) {
+        ScaleAxis.X_POSITIVE, ScaleAxis.X_NEGATIVE -> scale.x
+        ScaleAxis.Y_POSITIVE, ScaleAxis.Y_NEGATIVE -> scale.y
+        ScaleAxis.Z_POSITIVE, ScaleAxis.Z_NEGATIVE -> scale.z
+    }
+
+    private fun setScaleComponent(scale: Vector3f, axis: ScaleAxis, value: Float) {
+        when (axis) {
+            ScaleAxis.X_POSITIVE, ScaleAxis.X_NEGATIVE -> scale.x = value
+            ScaleAxis.Y_POSITIVE, ScaleAxis.Y_NEGATIVE -> scale.y = value
+            ScaleAxis.Z_POSITIVE, ScaleAxis.Z_NEGATIVE -> scale.z = value
+        }
+    }
+
+    private fun sanitizeScale(value: Float): Float {
+        if (value.isNaN()) return 1.0f
+        if (value == Float.POSITIVE_INFINITY) return MAX_SCALE
+        if (value == Float.NEGATIVE_INFINITY) return -MAX_SCALE
+        val magnitude = abs(value).coerceIn(MIN_SCALE, MAX_SCALE)
+        return if (value < 0.0f) -magnitude else magnitude
+    }
+
+    private fun matricesEqual(first: Matrix4f, second: Matrix4f): Boolean {
+        for (column in 0..3) {
+            for (row in 0..3) {
+                val difference = abs(first.get(column, row) - second.get(column, row))
+                if (!difference.isFinite() || difference > TRANSFORM_EPSILON) return false
+            }
+        }
+        return true
+    }
+
+    @EventHandler
+    fun onMove(event: PlayerMoveEvent) {
+        val eye = event.to.clone().add(0.0, event.player.eyeHeight, 0.0)
+        scaleActive(event.player, eye)
+    }
+
+    private fun rebase(session: ScalingSession, display: Display, eye: Location) {
+        val active = session.active ?: return
+        val frame = computeFrame(display, active.frame.mode)
+        val axisVector = frame.directions[active.axis]
+        val basis = cameraBasis(eye)
+        val ray = cursorRay(eye)
+        val scalar = axisVector?.let { startingScalar(ray, frame.center, basis, it) }
+        if (axisVector == null || scalar == null) {
+            session.active = null
+            session.hoveredAxis = null
+            updateAxes(session)
+            updateOccluders(session, eye)
+            return
+        }
+        val transformation = display.transformation
+        session.active = ActiveScaling(
+            active.axis,
+            frame,
+            boundsCenter(DisplayRaycast.bounds(display)),
+            sanitizeScale(scaleComponent(transformation.scale, active.axis)),
+            basis.forward,
+            basis.right,
+            basis.up,
+            axisVector,
+            scalar,
+            DisplayRaycast.transformationMatrix(display)
+        )
+        session.hoveredAxis = active.axis
+        updateAxes(session)
+        updateOccluders(session, eye)
+    }
+
+    private fun fallbackScalar(active: ActiveScaling, ray: ScalingCursorRay): Float {
+        val axisX = active.axisVector.dot(active.initialRight)
+        val axisY = active.axisVector.dot(active.initialUp)
+        val screenLengthSquared = axisX * axisX + axisY * axisY
+        val deltaForward = Vector3f(ray.direction).sub(active.planeNormal)
+        val mouseX = deltaForward.dot(active.initialRight)
+        val mouseY = deltaForward.dot(active.initialUp)
+        if (screenLengthSquared < MIN_SCREEN_AXIS) {
+            val sign = if (active.axisVector.dot(active.planeNormal) >= 0.0f) 1.0f else -1.0f
+            return mouseY * sign * FALLBACK_SPEED
+        }
+        return (mouseX * axisX + mouseY * axisY) / maxOf(screenLengthSquared, 0.25f) * FALLBACK_SPEED
+    }
+
+    private fun cameraBasis(location: Location): ScalingCameraBasis {
+        val direction = location.direction.normalize()
+        val forward = Vector3f(
+            direction.x.toFloat(),
+            direction.y.toFloat(),
+            direction.z.toFloat()
+        ).normalize()
+        val yaw = Math.toRadians(location.yaw.toDouble())
+        val right = Vector3f(
+            -kotlin.math.cos(yaw).toFloat(),
+            0.0f,
+            -kotlin.math.sin(yaw).toFloat()
+        ).normalize()
+        val up = Vector3f(right).cross(forward).normalize()
+        return ScalingCameraBasis(forward, right, up)
+    }
+
+    private fun startingScalar(
+        ray: ScalingCursorRay,
+        center: Vector3f,
+        basis: ScalingCameraBasis,
+        axisVector: Vector3f
+    ): Float? {
+        if (abs(axisVector.dot(basis.forward)) > PLANE_AXIS_PARALLEL) return 0.0f
+        return rayPlaneScalar(ray, center, basis.forward, axisVector)
+    }
+
+    private fun rayPlaneScalar(
+        ray: ScalingCursorRay,
+        planePoint: Vector3f,
+        planeNormal: Vector3f,
+        axisVector: Vector3f
+    ): Float? {
+        val denominator = ray.direction.dot(planeNormal)
+        if (abs(denominator) < RAY_PLANE_EPSILON || !denominator.isFinite()) return null
+        val distance = Vector3f(planePoint).sub(ray.origin).dot(planeNormal) / denominator
+        if (distance < 0.0f || !distance.isFinite()) return null
+        val point = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(distance))
+        return Vector3f(point).sub(planePoint).dot(axisVector).takeIf { it.isFinite() }
+    }
+
+    @EventHandler
+    fun onScroll(event: PlayerItemHeldEvent) {
+        val tool = RebarItem.fromStack(
+            event.player.inventory.getItem(event.previousSlot),
+            ScaleTool::class.java
+        ) ?: return
+        clear(event.player.uniqueId)
+        if (!event.player.isSneaking) return
+        event.isCancelled = true
+        tool.toggleMode()
+    }
+
+    @EventHandler
+    fun onInventoryChange(event: PlayerInventorySlotChangeEvent) {
+        if (event.slot != event.player.inventory.heldItemSlot) return
+        val previous = RebarItem.fromStack(event.oldItemStack, ScaleTool::class.java) ?: return
+        val current = RebarItem.fromStack(event.newItemStack, ScaleTool::class.java)
+        if (current == null || current.currentMode() != previous.currentMode()) clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPlayerQuit(event: PlayerQuitEvent) {
+        clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPlayerChangedWorld(event: PlayerChangedWorldEvent) {
+        clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPluginDisable(event: PluginDisableEvent) {
+        if (event.plugin != plugin) return
+        updateTask?.cancel()
+        updateTask = null
+        sessions.keys.toList().forEach(::clear)
+        DisplayModelEditor.occluderManager.clearAll()
+    }
+
+    companion object {
+        private const val REACH = 5.0
+        private const val MAX_JUMP = 10.0f
+        private const val PLANE_AXIS_PARALLEL = 0.95f
+        private const val MIN_SCREEN_AXIS = 0.02f
+        private const val FALLBACK_SPEED = 4.0f
+        private const val RAY_PLANE_EPSILON = 0.05f
+        private const val AXIS_HIT_RADIUS = 0.12f
+        private const val DEFAULT_BRIGHTNESS = 5
+        private const val HOVER_BRIGHTNESS = 10
+        private const val ACTIVE_BRIGHTNESS = 15
+        private const val OCCLUDER_STEP = 0.1f
+        private const val UPDATE_PERIOD_TICKS = 2L
+        private const val SCALE_SPEED = 2.0
+        private const val MIN_SCALE = 0.01f
+        private const val MAX_SCALE = 100.0f
+        private const val GLOBAL_AXIS_ALIGNMENT = 0.9999f
+        private const val TRANSFORM_EPSILON = 0.0001f
+        private const val LOCATION_EPSILON_SQUARED = 0.000001
+    }
+}

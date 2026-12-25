@@ -25,6 +25,14 @@ object Items {
         Material.ARROW,
         Keys.key("translate")
     ).lore(TranslateTool.lore()).build()
+    val scaleTool = ItemStackBuilder.rebar(
+        Material.SLIME_BALL,
+        Keys.key("scale")
+    ).lore(ScaleTool.lore()).build()
+    val rotateTool = ItemStackBuilder.rebar(
+        Material.COMPASS,
+        Keys.key("rotate")
+    ).lore(RotateTool.lore()).build()
 
     fun initialize() {
         RebarItem.register<RebarItem>(displayModelCreator)
@@ -41,6 +49,12 @@ object Items {
             .withGuidePage(EditorCategory.page)
             .hideFromGuideUnlessAdmin()
         RebarItem.register<TranslateTool>(translateTool)
+            .withGuidePage(EditorCategory.page)
+            .hideFromGuideUnlessAdmin()
+        RebarItem.register<ScaleTool>(scaleTool)
+            .withGuidePage(EditorCategory.page)
+            .hideFromGuideUnlessAdmin()
+        RebarItem.register<RotateTool>(rotateTool)
             .withGuidePage(EditorCategory.page)
             .hideFromGuideUnlessAdmin()
         CreateDisplayTool.initialize()
