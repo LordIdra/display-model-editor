@@ -31,11 +31,11 @@ class DisplayModelSaveWindow(
             .addIngredient('#', GuiItems.background())
             .addIngredient(
                 'J',
-                SourceButton(Material.PAPER, "Java", JavaDisplayModelSourceRenderer(), select)
+                SourceButton(Material.PINK_CONCRETE, "Java", JavaDisplayModelSourceRenderer(), select)
             )
             .addIngredient(
                 'K',
-                SourceButton(Material.WRITABLE_BOOK, "Kotlin", KotlinDisplayModelSourceRenderer(), select)
+                SourceButton(Material.PURPLE_CONCRETE, "Kotlin", KotlinDisplayModelSourceRenderer(), select)
             )
             .build()
         Window.builder()
