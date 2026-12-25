@@ -15,16 +15,26 @@ import xyz.xenondevs.invui.window.Window
 
 class ColorPickerWindow(
     private val title: String,
+    private val onNone: ((Player) -> Unit)? = null,
     private val onSelect: (Player, DyeColor) -> Unit
 ) {
     fun open(player: Player) {
-        val builder = Gui.builder()
-            .setStructure(
+        val structure = if (onNone == null) {
+            arrayOf(
                 "W O M L Y N P G #",
                 "S C U B R E D K #"
             )
+        } else {
+            arrayOf(
+                "W O M L Y N P G #",
+                "S C U B R E D K 0"
+            )
+        }
+        val builder = Gui.builder()
+            .setStructure(*structure)
             .addIngredient('#', GuiItems.background())
         PRESETS.forEach { (key, color) -> builder.addIngredient(key, ColorButton(color)) }
+        if (onNone != null) builder.addIngredient('0', NoneButton())
         Window.builder()
             .setUpperGui(builder.build())
             .setTitle(Component.text(title))
@@ -41,6 +51,17 @@ class ColorPickerWindow(
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return
             onSelect(player, color)
+        }
+    }
+
+    private inner class NoneButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider =
+            ItemStackBuilder.of(Material.BARRIER)
+                .name(Component.translatable("displaymodeleditor.gui.none"))
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) {
+            if (clickType != ClickType.LEFT) return
+            onNone?.invoke(player)
         }
     }
 

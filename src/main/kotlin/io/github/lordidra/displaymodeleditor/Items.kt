@@ -46,7 +46,7 @@ object Items {
         Keys.key(BrightnessTool.ITEM_KEY)
     ).lore(BrightnessTool.lore()).build()
     val glowColorTool = ItemStackBuilder.rebar(
-        Material.LEATHER_CHESTPLATE,
+        Material.FIREWORK_STAR,
         Keys.key("glow_color")
     ).lore(GlowColorTool.lore()).build()
     val billboardTool = ItemStackBuilder.rebar(
