@@ -344,24 +344,34 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
                     AxisAngle4f()
                 )
             )
-            val brightness = if (index == selectedPoint) ACTIVE_BRIGHTNESS else RING_BRIGHTNESS
+            val brightness = when {
+                active.smooth -> DEFAULT_BRIGHTNESS
+                index == selectedPoint -> ACTIVE_BRIGHTNESS
+                else -> RING_BRIGHTNESS
+            }
             item.brightness = Display.Brightness(brightness, brightness)
         }
-        session.connectors.forEachIndexed { index, item ->
-            updateConnector(
-                session,
-                item,
-                ringPoints[index],
-                ringPoints[(index + 1) % POINT_COUNT],
-                origin,
-                pointSize
-            )
+        if (active.smooth) {
+            session.connectors.forEachIndexed { index, item ->
+                updateConnector(
+                    session,
+                    item,
+                    ringPoints[index],
+                    ringPoints[(index + 1) % POINT_COUNT],
+                    origin,
+                    pointSize
+                )
+            }
         }
     }
 
     private fun ensureRingPool(session: RotationSession, active: ActiveRotation) {
         while (session.points.size < POINT_COUNT) {
             session.points.add(spawnRingDisplay(session, active.axis.material))
+        }
+        if (!active.smooth) {
+            removeConnectors(session)
+            return
         }
         while (session.connectors.size < POINT_COUNT) {
             session.connectors.add(spawnRingDisplay(session, Material.LIGHT_GRAY_CONCRETE))
@@ -420,15 +430,19 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         )
     }
 
+    private fun removeConnectors(session: RotationSession) {
+        session.connectors.forEach { connector ->
+            DisplayModelEditor.temporaryDisplayManager.remove(session.player, connector)
+        }
+        session.connectors.clear()
+    }
+
     private fun removeRing(session: RotationSession) {
         session.points.forEach { point ->
             DisplayModelEditor.temporaryDisplayManager.remove(session.player, point)
         }
-        session.connectors.forEach { connector ->
-            DisplayModelEditor.temporaryDisplayManager.remove(session.player, connector)
-        }
+        removeConnectors(session)
         session.points.clear()
-        session.connectors.clear()
     }
 
     private fun stopActive(session: RotationSession) {
