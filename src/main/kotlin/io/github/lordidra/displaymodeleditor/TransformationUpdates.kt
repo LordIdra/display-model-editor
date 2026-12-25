@@ -18,4 +18,13 @@ object TransformationUpdates {
         display.transformation = transformation
         return DisplayRaycast.transformationMatrix(display)
     }
+
+    @JvmStatic
+    fun writeMatrixTarget(display: Display, creatorOrigin: Location, transformationMatrix: Matrix4f): Matrix4f {
+        display.teleport(creatorOrigin)
+        display.interpolationDelay = INTERPOLATION_DELAY_TICKS
+        display.interpolationDuration = INTERPOLATION_DURATION_TICKS
+        display.setTransformationMatrix(transformationMatrix)
+        return DisplayRaycast.transformationMatrix(display)
+    }
 }
