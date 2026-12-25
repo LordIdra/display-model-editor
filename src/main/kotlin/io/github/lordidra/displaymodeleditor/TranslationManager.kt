@@ -37,8 +37,8 @@ private enum class TranslateAxis(val direction: Vector3f, val material: Material
     X_NEGATIVE(Vector3f(-1.0f, 0.0f, 0.0f), Material.RED_CONCRETE),
     Y_POSITIVE(Vector3f(0.0f, 1.0f, 0.0f), Material.GREEN_CONCRETE),
     Y_NEGATIVE(Vector3f(0.0f, -1.0f, 0.0f), Material.GREEN_CONCRETE),
-    Z_POSITIVE(Vector3f(0.0f, 0.0f, 1.0f), Material.BLUE_CONCRETE),
-    Z_NEGATIVE(Vector3f(0.0f, 0.0f, -1.0f), Material.BLUE_CONCRETE)
+    Z_POSITIVE(Vector3f(0.0f, 0.0f, 1.0f), Material.CYAN_CONCRETE),
+    Z_NEGATIVE(Vector3f(0.0f, 0.0f, -1.0f), Material.CYAN_CONCRETE)
 }
 
 private data class CursorRay(val origin: Vector3f, val direction: Vector3f)
