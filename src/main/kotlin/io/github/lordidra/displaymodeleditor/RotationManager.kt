@@ -666,14 +666,16 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
             .add(Vector3f(centerOffset).rotate(previousDelta))
             .sub(Vector3f(centerOffset).rotate(nextDelta))
         val leftRotation = Quaternionf(nextDelta).mul(active.initialLeftRotation)
-        display.teleport(session.origin)
-        display.transformation = Transformation(
-            translation,
-            leftRotation,
-            transformation.scale,
-            transformation.rightRotation
+        active.expectedMatrix = TransformationUpdates.writeTarget(
+            display,
+            session.origin,
+            Transformation(
+                translation,
+                leftRotation,
+                transformation.scale,
+                transformation.rightRotation
+            )
         )
-        active.expectedMatrix = DisplayRaycast.transformationMatrix(display)
     }
 
     @EventHandler
@@ -693,6 +695,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         if (!event.player.isSneaking) return
         event.isCancelled = true
         tool.toggleMode()
+        event.player.sendHumanizedActionBar(tool.currentMode().name)
     }
 
     @EventHandler
