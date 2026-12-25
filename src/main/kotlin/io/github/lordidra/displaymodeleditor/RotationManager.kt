@@ -290,12 +290,15 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
             val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction).mul(
                 Quaternionf().rotationAxis(GIZMO_ROLL, Vector3f(0.0f, 1.0f, 0.0f))
             )
-            item.teleport(session.origin)
-            item.transformation = Transformation(
-                translation,
-                AxisAngle4f(rotation),
-                Vector3f(thickness * 2.0f, length * 4.0f, thickness * 2.0f),
-                AxisAngle4f()
+            TransformationUpdates.writeDisplay(
+                item,
+                session.origin,
+                Transformation(
+                    translation,
+                    AxisAngle4f(rotation),
+                    Vector3f(thickness * 2.0f, length * 4.0f, thickness * 2.0f),
+                    AxisAngle4f()
+                )
             )
             val brightness = when (axis) {
                 active?.axis -> ACTIVE_BRIGHTNESS
@@ -323,12 +326,15 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         val selectedPoint = selectedPointIndex(active)
         session.points.forEachIndexed { index, item ->
             val point = ringPoints[index]
-            item.teleport(session.origin)
-            item.transformation = Transformation(
-                Vector3f(point).sub(origin),
-                AxisAngle4f(),
-                Vector3f(pointSize),
-                AxisAngle4f()
+            TransformationUpdates.writeDisplay(
+                item,
+                session.origin,
+                Transformation(
+                    Vector3f(point).sub(origin),
+                    AxisAngle4f(),
+                    Vector3f(pointSize),
+                    AxisAngle4f()
+                )
             )
             val brightness = if (index == selectedPoint) ACTIVE_BRIGHTNESS else RING_BRIGHTNESS
             item.brightness = Display.Brightness(brightness, brightness)
@@ -394,12 +400,15 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         direction.normalize()
         val midpoint = Vector3f(start).add(end).mul(0.5f)
         val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction)
-        item.teleport(session.origin)
-        item.transformation = Transformation(
-            midpoint.sub(origin),
-            AxisAngle4f(rotation),
-            Vector3f(thickness * 0.5f, length * 2.0f, thickness * 0.5f),
-            AxisAngle4f()
+        TransformationUpdates.writeDisplay(
+            item,
+            session.origin,
+            Transformation(
+                midpoint.sub(origin),
+                AxisAngle4f(rotation),
+                Vector3f(thickness * 0.5f, length * 2.0f, thickness * 0.5f),
+                AxisAngle4f()
+            )
         )
     }
 
