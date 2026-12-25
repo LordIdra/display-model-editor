@@ -18,10 +18,15 @@ object TransformationUpdates {
         return DisplayRaycast.transformationMatrix(display)
     }
 
-    /** Writes a transformation without changing interpolation metadata. */
+    /** Writes a transformation, optionally interpolating actual changes. */
     @JvmStatic
-    fun writeDisplay(display: Display, origin: Location, transformation: Transformation) {
-        writeTransformation(display, origin, transformation, interpolate = false)
+    fun writeDisplay(
+        display: Display,
+        origin: Location,
+        transformation: Transformation,
+        interpolate: Boolean = false
+    ) {
+        writeTransformation(display, origin, transformation, interpolate = interpolate)
     }
 
     @JvmStatic
