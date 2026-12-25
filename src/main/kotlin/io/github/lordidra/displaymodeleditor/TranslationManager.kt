@@ -101,7 +101,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
                 val axisVector = axisDirection(hit.axis, matrix, mode)
                 val center = displayCenter(display, matrix)
                 val basis = cameraBasis(player.eyeLocation)
-                val initialScalar = rayPlaneScalar(ray, center, basis.forward, axisVector) ?: return true
+                val initialScalar = startingScalar(ray, center, basis, axisVector) ?: return true
                 val gridFrame = when (mode) {
                     TranslationMode.GLOBAL -> GridMath.globalFrame(display.world)
                     TranslationMode.LOCAL -> GridMath.rawLocalFrame(current.origin, matrix)
@@ -533,7 +533,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         val center = displayCenter(display, matrix)
         val ray = cursorRay(eye)
         val basis = cameraBasis(eye)
-        val scalar = rayPlaneScalar(ray, center, basis.forward, axisVector) ?: return
+        val scalar = startingScalar(ray, center, basis, axisVector) ?: return
         val gridFrame = if (active.mode == TranslationMode.LOCAL) {
             GridMath.rawLocalFrame(session.origin, matrix)
         } else {
@@ -554,6 +554,16 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             active.gridSize
         )
         updateGrid(session, display)
+    }
+
+    private fun startingScalar(
+        ray: CursorRay,
+        center: Vector3f,
+        basis: CameraBasis,
+        axisVector: Vector3f
+    ): Float? {
+        if (abs(axisVector.dot(basis.forward)) > PLANE_AXIS_PARALLEL) return 0.0f
+        return rayPlaneScalar(ray, center, basis.forward, axisVector)
     }
 
     private fun fallbackScalar(active: ActiveTranslation, ray: CursorRay): Float {
