@@ -6,7 +6,6 @@ import io.github.lordidra.displaymodeleditor.model.KotlinDisplayModelSourceRende
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import io.github.pylonmc.rebar.util.gui.GuiItems
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.event.inventory.ClickType
@@ -66,7 +65,8 @@ class DisplayModelSaveWindow(
         override fun getItemProvider(player: Player): ItemProvider =
             ItemStackBuilder.of(material)
                 .name(Component.text("Save as $label"))
-                .lore(Component.text("Creates a new ${renderer.language.extension} version", NamedTextColor.GRAY))
+                .clearLore()
+                .lore("<arrow> Creates a new ${renderer.language.extension} version")
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return

@@ -35,11 +35,11 @@ gui:
 
 lore:
   info:
-    item: "<arrow> Item displays: <insn>%count%</insn>"
-    block: "<arrow> Block displays: <insn>%count%</insn>"
-    text: "<arrow> Text displays: <insn>%count%</insn>"
-  option: "<#999999>◆ %option%"
-  option_selected: "<#999999>◆ <white><bold>%option%</bold></white>"
+    item: "<arrow> <attr>Item displays:</attr> %count%"
+    block: "<arrow> <attr>Block displays:</attr> %count%"
+    text: "<arrow> <attr>Text displays:</attr> %count%"
+  option: "<diamond:#999999> <#999999>%option%</#999999>"
+  option_selected: "<diamond:#999999> <white><bold>%option%</bold></white>"
   tunnel:
     native: "<arrow> <insn>Middle click</insn> to tunnel where supported"
     sneak: "<arrow> <insn>Sneak right click</insn> to tunnel repeatedly"
@@ -55,18 +55,18 @@ lore:
     edit: "<arrow> <insn>Right click</insn> to edit text"
   translate:
     description: "<arrow> Move displays along an axis"
-    start: "<arrow> <insn>Right click an axis</insn> to start translating"
-    stop: "<arrow> <insn>Right click again</insn> to stop"
+    start: "<arrow> <insn>Right click</insn> an axis to start translating"
+    stop: "<arrow> <insn>Right click</insn> again to stop"
     cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
   scale:
     description: "<arrow> Scale displays along an axis"
-    start: "<arrow> <insn>Right click an axis</insn> to start scaling"
-    stop: "<arrow> <insn>Right click again</insn> to stop"
+    start: "<arrow> <insn>Right click</insn> an axis to start scaling"
+    stop: "<arrow> <insn>Right click</insn> again to stop"
     cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
   rotate:
     description: "<arrow> Rotate displays around an axis"
-    start: "<arrow> <insn>Right click an axis</insn> to start rotating"
-    stop: "<arrow> <insn>Right click again</insn> to stop"
+    start: "<arrow> <insn>Right click</insn> an axis to start rotating"
+    stop: "<arrow> <insn>Right click</insn> again to stop"
     cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
   grid:
     description: "<arrow> Toggle grid snapping and change the grid size"
@@ -100,5 +100,5 @@ lore:
 
 guide:
   page:
-    display_model_editor: "Display Model Editor"
+    display_model_editor: "<light_purple>Display Model Editor <#ff0000>(admin only)</#ff0000>"
     material_search: "Search materials"

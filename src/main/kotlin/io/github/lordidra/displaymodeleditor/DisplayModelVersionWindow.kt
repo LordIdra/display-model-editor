@@ -93,10 +93,11 @@ class DisplayModelVersionWindow(
         override fun getItemProvider(player: Player): ItemProvider =
             ItemStackBuilder.of(Material.PAPER)
                 .name(Component.text("$modelName version ${version.version}"))
+                .clearLore()
                 .lore(
-                    Component.text("Source: ${version.language.name}"),
-                    Component.text(version.fileName),
-                    Component.text("Left-click: import this exact version", NamedTextColor.GRAY)
+                    "<arrow> <attr>Source:</attr> ${version.language.name}",
+                    "<arrow> <attr>File:</attr> ${version.fileName}",
+                    "<arrow> <insn>Left click</insn> to import this exact version"
                 )
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
