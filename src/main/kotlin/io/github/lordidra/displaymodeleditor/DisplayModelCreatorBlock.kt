@@ -1,5 +1,6 @@
 package io.github.lordidra.displaymodeleditor
 
+import io.github.lordidra.displaymodeleditor.model.DisplayModelNames
 import io.github.pylonmc.rebar.block.BlockStorage
 import io.github.pylonmc.rebar.block.RebarBlock
 import io.github.pylonmc.rebar.block.context.BlockBreakContext
@@ -12,6 +13,7 @@ import io.github.pylonmc.rebar.i18n.RebarArgument
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import io.github.pylonmc.rebar.util.gui.GuiItems
 import io.github.pylonmc.rebar.util.position.position
+import io.github.pylonmc.rebar.waila.WailaDisplay
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.Material
@@ -34,31 +36,55 @@ import xyz.xenondevs.invui.item.ItemProvider
 
 class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHandler, EntityHolderRebarBlock, BlockBreakRebarBlockHandler {
     private var material: Material
+    private var modelName: String? = null
     private val materialKey by lazy { Keys.key("material") }
+    private val modelNameKey by lazy { Keys.key("model_name") }
 
-    constructor(block: Block, context: BlockCreateContext) : super(block, context) {
+    @JvmOverloads
+    constructor(block: Block, context: BlockCreateContext, modelName: String? = null) : super(block, context) {
         material = block.type
+        setModelName(modelName)
     }
 
-    constructor(block: Block, pdc: PersistentDataContainer) : super(block, pdc) {
+    @JvmOverloads
+    constructor(block: Block, pdc: PersistentDataContainer, modelName: String? = null) : super(block, pdc) {
         material = pdc.get(materialKey, PersistentDataType.STRING)?.let(Material::valueOf) ?: block.type
         block.type = material
+        setModelName(modelName ?: pdc.get(modelNameKey, PersistentDataType.STRING))
+    }
+
+    /** Sets a validated model name, or clears it when null. */
+    fun setModelName(modelName: String?) {
+        if (modelName != null) DisplayModelNames.requireValid(modelName)
+        this.modelName = modelName
     }
 
     override fun write(pdc: PersistentDataContainer) {
         super.write(pdc)
         pdc.set(materialKey, PersistentDataType.STRING, material.name)
+        val name = modelName
+        if (name == null) {
+            pdc.remove(modelNameKey)
+        } else {
+            pdc.set(modelNameKey, PersistentDataType.STRING, name)
+        }
         pdc.set(EntityHolderRebarBlock.entityKey, heldEntities)
+    }
+
+    override fun getWaila(player: Player): WailaDisplay? {
+        val name = modelName ?: return super.getWaila(player)
+        return WailaDisplay.of(this, player, Component.text(name))
     }
 
     override fun onPreBlockBreak(context: BlockBreakContext): Boolean = context is BlockBreakContext.Delete
 
     override fun createGui(): Gui = Gui.builder()
-        .setStructure("# # I M D # # # #")
+        .setStructure("# # I M D N # # #")
         .addIngredient('#', GuiItems.background())
         .addIngredient('I', InfoGuiButton())
         .addIngredient('M', MaterialGuiButton())
         .addIngredient('D', DeleteGuiButton())
+        .addIngredient('N', NameGuiButton())
         .build()
 
     override fun onInteractedWith(event: PlayerInteractEvent, priority: EventPriority) {
@@ -75,6 +101,24 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
         refreshGui()
         player.closeInventory()
         open(player)
+    }
+
+    private fun editModelName(player: Player) {
+        AnvilInputWindow(
+            initialText = modelName.orEmpty(),
+            title = "Model name",
+            validator = { value -> value.isEmpty() || DisplayModelNames.isValid(value) },
+            onCancel = { menuPlayer ->
+                menuPlayer.closeInventory()
+                open(menuPlayer)
+            },
+            onConfirm = { menuPlayer, value ->
+                setModelName(if (value.isEmpty()) null else value)
+                refreshGui()
+                menuPlayer.closeInventory()
+                open(menuPlayer)
+            }
+        ).open(player)
     }
 
     private inner class InfoGuiButton : AbstractBoundItem() {
@@ -104,6 +148,16 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return
             MaterialSearchPage { selected -> selectMaterial(player, selected) }.open(player)
+        }
+    }
+
+    private inner class NameGuiButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider =
+            ItemStackBuilder.of(Material.NAME_TAG).name(Component.text("Model name"))
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) {
+            if (clickType != ClickType.LEFT) return
+            editModelName(player)
         }
     }
 
