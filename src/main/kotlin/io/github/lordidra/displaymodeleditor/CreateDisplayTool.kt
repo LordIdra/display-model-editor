@@ -1,6 +1,5 @@
 package io.github.lordidra.displaymodeleditor
 
-import io.github.pylonmc.rebar.block.BlockStorage
 import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
 import io.github.pylonmc.rebar.i18n.PlayerTranslationHandler
 import io.github.pylonmc.rebar.item.RebarItem
@@ -119,9 +118,9 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
     }
 
     fun findHolder(hit: DisplayRaycast.Hit): DisplayModelCreatorBlock? = when {
-        hit.block != null -> BlockStorage.getAs(DisplayModelCreatorBlock::class.java, hit.block)
+        hit.block != null -> DisplayOwnership.creator(hit.block)
         hit.display != null -> hit.display.persistentDataContainer.get(EntityHolderRebarBlock.blockKey)
-            ?.let { BlockStorage.getAs(DisplayModelCreatorBlock::class.java, it) }
+            ?.let { DisplayOwnership.creator(it) }
         else -> null
     }
 

@@ -1,8 +1,11 @@
 package io.github.lordidra.displaymodeleditor
 
 import io.github.pylonmc.rebar.block.BlockStorage
+import io.github.pylonmc.rebar.block.PhantomBlock
 import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
+import io.github.pylonmc.rebar.util.position.BlockPosition
 import org.bukkit.Location
+import org.bukkit.block.Block
 import org.bukkit.entity.Display
 
 enum class DisplayOwnershipClass {
@@ -12,14 +15,14 @@ enum class DisplayOwnershipClass {
 }
 
 object DisplayOwnership {
-    /** Distinguishes external displays from owned displays with an unresolved creator marker. */
+    /** Distinguishes creator-owned displays, other Rebar holders, and unresolved markers. */
     fun classify(display: Display): DisplayOwnershipClass {
         val holderKey = display.persistentDataContainer.get(EntityHolderRebarBlock.blockKey)
             ?: return DisplayOwnershipClass.EXTERNAL
-        return if (BlockStorage.getAs(DisplayModelCreatorBlock::class.java, holderKey) == null) {
-            DisplayOwnershipClass.UNRESOLVED
-        } else {
-            DisplayOwnershipClass.OWNED
+        return when (val holder = holder(holderKey)) {
+            is DisplayModelCreatorBlock -> DisplayOwnershipClass.OWNED
+            null -> DisplayOwnershipClass.UNRESOLVED
+            else -> DisplayOwnershipClass.EXTERNAL
         }
     }
 
@@ -30,7 +33,21 @@ object DisplayOwnership {
     fun origin(display: Display): Location? {
         val holderKey = display.persistentDataContainer.get(EntityHolderRebarBlock.blockKey)
             ?: return display.location
-        val holder = BlockStorage.getAs(DisplayModelCreatorBlock::class.java, holderKey) ?: return null
-        return DisplayFactory.modelOrigin(holder)
+        return when (val holder = holder(holderKey)) {
+            is DisplayModelCreatorBlock -> DisplayFactory.modelOrigin(holder)
+            null -> null
+            else -> display.location
+        }
     }
+
+    fun creator(block: Block): DisplayModelCreatorBlock? = creator(BlockPosition(block))
+
+    /** Returns the creator at a loaded holder position, if present. */
+    fun creator(holderKey: BlockPosition): DisplayModelCreatorBlock? =
+        holder(holderKey) as? DisplayModelCreatorBlock
+
+    private fun holder(holderKey: BlockPosition) =
+        if (holderKey.isChunkLoaded) {
+            BlockStorage.get(holderKey)?.takeUnless { it is PhantomBlock }
+        } else null
 }

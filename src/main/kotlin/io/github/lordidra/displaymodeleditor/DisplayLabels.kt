@@ -1,7 +1,6 @@
 package io.github.lordidra.displaymodeleditor
 
 import io.github.lordidra.displaymodeleditor.model.DisplayHolderNaming
-import io.github.pylonmc.rebar.block.BlockStorage
 import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
 import org.bukkit.entity.Display
 import org.bukkit.persistence.PersistentDataType
@@ -11,7 +10,7 @@ fun isValidCustomLabel(label: String): Boolean = DisplayHolderNaming.isValidLabe
 
 fun Display.labelOwner(): DisplayModelCreatorBlock? {
     val position = persistentDataContainer.get(EntityHolderRebarBlock.blockKey) ?: return null
-    return BlockStorage.getAs(DisplayModelCreatorBlock::class.java, position)
+    return DisplayOwnership.creator(position)
 }
 
 fun Display.customLabel(): String? {

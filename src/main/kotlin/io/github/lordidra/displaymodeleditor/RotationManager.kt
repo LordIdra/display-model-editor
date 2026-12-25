@@ -393,7 +393,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         item.transformation = Transformation(
             midpoint.sub(origin),
             AxisAngle4f(rotation),
-            Vector3f(thickness, length * 4.0f, thickness),
+            Vector3f(thickness, length * 2.0f, thickness),
             AxisAngle4f()
         )
     }
@@ -698,7 +698,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
             accumulatedAngle = absoluteStartAngle,
             lastSnappedAngle = snappedStartAngle,
             smoothBaseAngle = absoluteStartAngle,
-            snapBaseAngle = carriedSnapBaseAngle,
+            snapBaseAngle = if (active.mode == TranslationMode.LOCAL) 0.0f else carriedSnapBaseAngle,
             smooth = isSmooth,
             snapPending = snapPending && !isSmooth
         )
