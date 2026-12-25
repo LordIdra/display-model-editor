@@ -16,8 +16,11 @@ class MaterialSearchPage(private val onSelect: (Material) -> Unit) : SearchPage(
         Material.entries
             .filter { it.isBlock && it.isItem && !it.isAir }
             .map { material ->
-                val name = material.name.lowercase().replace('_', ' ')
-                MaterialButton(material, name) to name
+                val searchName = material.name.lowercase().replace('_', ' ')
+                val displayName = searchName.split(' ').joinToString(" ") { word ->
+                    word.replaceFirstChar { it.uppercase() }
+                }
+                MaterialButton(material, displayName) to searchName
             }
 
     private inner class MaterialButton(
