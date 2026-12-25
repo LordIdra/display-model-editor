@@ -1,7 +1,5 @@
 package io.github.lordidra.displaymodeleditor
 
-import io.github.pylonmc.rebar.block.BlockStorage
-import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
 import io.github.pylonmc.rebar.item.RebarItem
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
 import org.bukkit.Bukkit
@@ -187,7 +185,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
     private fun createSession(player: Player, display: Display) {
         if (DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) return
-        val origin = creatorOrigin(display) ?: return
+        val origin = DisplayOwnership.origin(display) ?: return
         normalizeOrigin(display, origin)
         val session = ScalingSession(player, display.uniqueId, origin)
         ScaleAxis.entries.forEach { spawnAxis(session, it) }
@@ -206,14 +204,9 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         return item
     }
 
-    private fun creatorOrigin(display: Display): Location? {
-        val holderKey = display.persistentDataContainer.get(EntityHolderRebarBlock.blockKey) ?: return null
-        val holder = BlockStorage.getAs(DisplayModelCreatorBlock::class.java, holderKey) ?: return null
-        return DisplayFactory.modelOrigin(holder)
-    }
-
     private fun normalizeOrigin(display: Display, origin: Location) {
         val oldLocation = display.location
+        if (oldLocation == origin) return
         if (oldLocation.world != origin.world) return
         val oldTranslation = display.transformation.translation
         val translation = Vector3f(
