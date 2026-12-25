@@ -32,6 +32,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
     private val selections = mutableMapOf<UUID, UUID>()
     private val outlines = mutableMapOf<UUID, Outline>()
     private val tunneledDisplays = mutableMapOf<UUID, MutableMap<UUID, OriginalState>>()
+    private val hoverStates = mutableMapOf<UUID, HoverState>()
     private var updateTask: BukkitTask? = null
 
     init {
@@ -73,13 +74,14 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
     }
 
     private fun updateOutlines() {
-        val trackedIds = selections.keys + outlines.keys + tunneledDisplays.keys
+        val trackedIds = selections.keys + outlines.keys + tunneledDisplays.keys + hoverStates.keys
         for (playerId in trackedIds) {
             val player = Bukkit.getPlayer(playerId)
             if (player == null) {
                 restoreTunneled(playerId)
                 selections.remove(playerId)
                 clearOutline(playerId)
+                hoverStates.remove(playerId)
                 continue
             }
             if (playerId !in selections) continue
@@ -89,11 +91,12 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
 
         for (player in plugin.server.onlinePlayers) {
             val tool = editTool(player)
+            val display = if (tool == null) null else DisplayRaycast.raycast(player)?.display
+            updateHoverLabel(player, tool, display)
             if (tool == null) {
                 clearOutline(player.uniqueId)
                 continue
             }
-            val display = DisplayRaycast.raycast(player)?.display
             if (display == null) {
                 clearOutline(player.uniqueId)
                 continue
@@ -106,6 +109,44 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         player.inventory.itemInMainHand,
         DisplayEditTool::class.java
     )
+
+    private fun updateHoverLabel(player: Player, tool: DisplayEditTool?, display: Display?) {
+        val previous = hoverStates[player.uniqueId]
+        val validDisplay = display?.takeIf {
+            it.world == player.world && DisplayRaycast.TEMPORARY_TAG !in it.scoreboardTags
+        }
+        val state = if (tool != null && validDisplay != null) {
+            HoverState(
+                targetId = validDisplay.uniqueId,
+                toolKey = tool.key.toString(),
+                worldId = player.world.uid,
+                label = validDisplay.customLabel()
+            )
+        } else {
+            null
+        }
+        if (previous != null && previous.label != null &&
+            (state == null || previous.targetId != state.targetId ||
+                previous.toolKey != state.toolKey || previous.worldId != state.worldId ||
+                previous.label != state.label)
+        ) {
+            player.sendActionBar(Component.empty())
+        }
+        val label = state?.label
+        if (state != null && label != null) {
+            player.sendActionBar(Component.text(label))
+            hoverStates[player.uniqueId] = state
+        } else if (state == null) {
+            hoverStates.remove(player.uniqueId)
+        } else {
+            hoverStates[player.uniqueId] = state
+        }
+    }
+
+    private fun clearHover(player: Player) {
+        val state = hoverStates.remove(player.uniqueId) ?: return
+        if (state.label != null) player.sendActionBar(Component.empty())
+    }
 
     private fun updateOutline(
         player: Player,
@@ -292,11 +333,13 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
 
     @EventHandler
     fun onPlayerQuit(event: PlayerQuitEvent) {
+        clearHover(event.player)
         clear(event.player)
     }
 
     @EventHandler
     fun onPlayerChangedWorld(event: PlayerChangedWorldEvent) {
+        clearHover(event.player)
         clear(event.player)
     }
 
@@ -306,9 +349,21 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         updateTask?.cancel()
         updateTask = null
         tunneledDisplays.keys.toList().forEach { restoreTunneled(it) }
+        hoverStates.keys.toList().forEach { playerId ->
+            val player = Bukkit.getPlayer(playerId)
+            if (player == null) hoverStates.remove(playerId) else clearHover(player)
+        }
+        hoverStates.clear()
         selections.clear()
         outlines.keys.toList().forEach { clearOutline(it) }
     }
+
+    private data class HoverState(
+        val targetId: UUID,
+        val toolKey: String,
+        val worldId: UUID,
+        val label: String?
+    )
 
     private data class Outline(
         val player: Player,
