@@ -323,9 +323,9 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
     fun onPickItem(event: PlayerPickItemEvent) {
         val player = event.player
         if (RebarItem.fromStack(player.inventory.itemInMainHand, DisplayEditTool::class.java) == null) return
-        val display = DisplayRaycast.raycast(player)?.display ?: return
-        if (!tunnel(player, display)) return
         event.isCancelled = true
+        val display = DisplayRaycast.raycast(player)?.display ?: return
+        tunnel(player, display)
     }
 
     fun tunnel(player: Player, display: Display): Boolean {
