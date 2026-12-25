@@ -39,8 +39,8 @@ private enum class ScaleAxis(val direction: Vector3f, val material: Material) {
     X_NEGATIVE(Vector3f(-1.0f, 0.0f, 0.0f), Material.RED_CONCRETE),
     Y_POSITIVE(Vector3f(0.0f, 1.0f, 0.0f), Material.GREEN_CONCRETE),
     Y_NEGATIVE(Vector3f(0.0f, -1.0f, 0.0f), Material.GREEN_CONCRETE),
-    Z_POSITIVE(Vector3f(0.0f, 0.0f, 1.0f), Material.BLUE_CONCRETE),
-    Z_NEGATIVE(Vector3f(0.0f, 0.0f, -1.0f), Material.BLUE_CONCRETE)
+    Z_POSITIVE(Vector3f(0.0f, 0.0f, 1.0f), Material.CYAN_CONCRETE),
+    Z_NEGATIVE(Vector3f(0.0f, 0.0f, -1.0f), Material.CYAN_CONCRETE)
 }
 
 private data class ScalingCursorRay(val origin: Vector3f, val direction: Vector3f)
@@ -61,13 +61,16 @@ private data class ActiveScaling(
     val axis: ScaleAxis,
     val frame: GizmoFrame,
     val localCenter: Vector3f,
+    val initialLinear: Matrix4f,
     val initialScale: Float,
     val planeNormal: Vector3f,
     val initialRight: Vector3f,
     val initialUp: Vector3f,
     val axisVector: Vector3f,
     val initialScalar: Float,
-    var expectedMatrix: Matrix4f
+    var expectedMatrix: Matrix4f,
+    var lastValidTransformation: Transformation,
+    var appliedFactor: Float = 1.0f
 )
 
 private data class ScalingSession(
@@ -110,17 +113,23 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 val basis = cameraBasis(player.eyeLocation)
                 val initialScalar = startingScalar(ray, frame.center, basis, axisVector) ?: return
                 val transformation = display.transformation
+                val matrix = DisplayRaycast.transformationMatrix(display)
+                if (mode == TranslationMode.GLOBAL &&
+                    (!validMatrix(matrix) || !validScale(transformation.scale))
+                ) return
                 current.active = ActiveScaling(
                     hit.axis,
                     frame,
                     boundsCenter(DisplayRaycast.bounds(display)),
+                    linearMatrix(matrix),
                     sanitizeScale(scaleComponent(transformation.scale, hit.axis)),
                     basis.forward,
                     basis.right,
                     basis.up,
                     axisVector,
                     initialScalar,
-                    DisplayRaycast.transformationMatrix(display)
+                    Matrix4f(matrix),
+                    copyTransformation(transformation)
                 )
                 current.hoveredAxis = hit.axis
                 updateAxes(current)
@@ -267,14 +276,13 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 return@forEach
             }
             val item = session.axes[axis] ?: spawnAxis(session, axis)
-            val midpoint = Vector3f(frame.center).add(Vector3f(direction).mul(frame.length * 0.5f))
-            val translation = Vector3f(midpoint).sub(origin)
-            val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction)
+            val endpoint = Vector3f(frame.center).add(Vector3f(direction).mul(frame.length))
+            val translation = Vector3f(endpoint).sub(origin)
             item.teleport(session.origin)
             item.transformation = Transformation(
                 translation,
-                AxisAngle4f(rotation),
-                Vector3f(frame.thickness * 2.0f, frame.length * 2.0f, frame.thickness * 2.0f),
+                AxisAngle4f(),
+                Vector3f(frame.thickness * 2.0f),
                 AxisAngle4f()
             )
             val brightness = when (axis) {
@@ -302,16 +310,12 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         transformation: Transformation,
         mode: TranslationMode
     ): Vector3f? {
+        if (mode == TranslationMode.GLOBAL) return Vector3f(axis.direction)
         val direction = Vector3f(axis.direction).mulDirection(
             Matrix4f().rotate(transformation.leftRotation)
         )
         if (direction.lengthSquared() == 0.0f || !direction.isFinite()) return null
-        direction.normalize()
-        if (mode == TranslationMode.GLOBAL) {
-            if (abs(direction.dot(axis.direction)) < GLOBAL_AXIS_ALIGNMENT) return null
-            return Vector3f(axis.direction)
-        }
-        return direction
+        return direction.normalize()
     }
 
     private fun cursorRay(location: Location): ScalingCursorRay {
@@ -328,14 +332,13 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         val display = targetDisplay(session) ?: return null
         val frame = currentFrame(session, display)
         return frame.directions.mapNotNull { (axis, direction) ->
-            val scalar = closestAxisScalar(ray, frame.center, direction) ?: return@mapNotNull null
-            val clampedScalar = scalar.coerceIn(0.0f, frame.length)
-            val axisPoint = Vector3f(frame.center).add(Vector3f(direction).mul(clampedScalar))
-            val rayScalar = Vector3f(axisPoint).sub(ray.origin).dot(ray.direction)
+            val endpoint = Vector3f(frame.center).add(Vector3f(direction).mul(frame.length))
+            val rayScalar = Vector3f(endpoint).sub(ray.origin).dot(ray.direction)
             if (rayScalar < 0.0f || rayScalar > REACH.toFloat()) return@mapNotNull null
             val rayPoint = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(rayScalar))
-            val distanceSquared = axisPoint.distanceSquared(rayPoint)
-            if (distanceSquared > AXIS_HIT_RADIUS * AXIS_HIT_RADIUS) return@mapNotNull null
+            val distanceSquared = endpoint.distanceSquared(rayPoint)
+            val hitRadius = maxOf(AXIS_HIT_RADIUS, frame.thickness)
+            if (distanceSquared > hitRadius * hitRadius) return@mapNotNull null
             ScalingAxisHit(axis, distanceSquared)
         }.minByOrNull { it.distanceSquared }
     }
@@ -359,15 +362,6 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         )
         val largestScale = maxOf(abs(scale.x), abs(scale.y), abs(scale.z))
         return (localSize * largestScale).toFloat()
-    }
-
-    private fun closestAxisScalar(ray: ScalingCursorRay, center: Vector3f, axisDirection: Vector3f): Float? {
-        val offset = Vector3f(center).sub(ray.origin)
-        val dot = axisDirection.dot(ray.direction)
-        val denominator = 1.0f - dot * dot
-        if (denominator < 0.02f || !denominator.isFinite()) return null
-        val scalar = (dot * ray.direction.dot(offset) - axisDirection.dot(offset)) / denominator
-        return scalar.takeIf { it.isFinite() }
     }
 
     private fun updateOccluders(session: ScalingSession, eye: Location = session.player.eyeLocation) {
@@ -449,6 +443,77 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             rebase(session, display, eye)
             return
         }
+        if (active.frame.mode == TranslationMode.GLOBAL) {
+            if (!applyGlobal(session, display, active, delta)) {
+                rejectGlobal(session, display, active, eye)
+                return
+            }
+        } else {
+            scaleLocal(session, display, active, delta)
+        }
+        updateAxes(session)
+        updateOccluders(session, eye)
+    }
+
+    private fun applyGlobal(
+        session: ScalingSession,
+        display: Display,
+        active: ActiveScaling,
+        delta: Float
+    ): Boolean {
+        val factor = exp(delta.toDouble() * SCALE_SPEED).toFloat()
+        if (!factor.isFinite() || factor <= 0.0f) return false
+        if (factor == active.appliedFactor) return true
+        val scale = Vector3f(1.0f)
+        setScaleComponent(scale, active.axis, factor)
+        val linear = Matrix4f().scale(scale).mul(active.initialLinear)
+        val scaledCenter = Vector3f(active.localCenter).mulPosition(linear)
+        val pivot = active.frame.center
+        val origin = session.origin
+        val translation = Vector3f(
+            pivot.x - origin.x.toFloat() - scaledCenter.x,
+            pivot.y - origin.y.toFloat() - scaledCenter.y,
+            pivot.z - origin.z.toFloat() - scaledCenter.z
+        )
+        val candidate = Matrix4f(linear).setTranslation(translation)
+        if (!validMatrix(candidate)) return false
+        display.teleport(session.origin)
+        val (readback, transformation) = try {
+            display.setTransformationMatrix(candidate)
+            DisplayRaycast.transformationMatrix(display) to display.transformation
+        } catch (_: RuntimeException) {
+            return false
+        }
+        if (!validMatrix(readback) || !validScale(transformation.scale) ||
+            !matricesClose(candidate, readback)
+        ) return false
+        if ((candidate.determinant() < 0.0f) != (readback.determinant() < 0.0f)) return false
+        active.expectedMatrix = readback
+        active.lastValidTransformation = copyTransformation(transformation)
+        active.appliedFactor = factor
+        return true
+    }
+
+    private fun rejectGlobal(
+        session: ScalingSession,
+        display: Display,
+        active: ActiveScaling,
+        eye: Location
+    ) {
+        display.teleport(session.origin)
+        display.transformation = copyTransformation(active.lastValidTransformation)
+        session.active = null
+        session.hoveredAxis = null
+        updateAxes(session)
+        updateOccluders(session, eye)
+    }
+
+    private fun scaleLocal(
+        session: ScalingSession,
+        display: Display,
+        active: ActiveScaling,
+        delta: Float
+    ) {
         val current = display.transformation
         val scale = updatedScale(current, active, delta)
         val linear = Matrix4f()
@@ -471,8 +536,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             current.rightRotation
         )
         active.expectedMatrix = DisplayRaycast.transformationMatrix(display)
-        updateAxes(session)
-        updateOccluders(session, eye)
+        active.lastValidTransformation = copyTransformation(display.transformation)
     }
 
     private fun updatedScale(current: Transformation, active: ActiveScaling, delta: Float): Vector3f {
@@ -511,6 +575,60 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         return if (value < 0.0f) -magnitude else magnitude
     }
 
+    private fun linearMatrix(matrix: Matrix4f): Matrix4f =
+        Matrix4f(matrix).setTranslation(0.0f, 0.0f, 0.0f)
+
+    private fun copyTransformation(transformation: Transformation): Transformation = Transformation(
+        Vector3f(transformation.translation),
+        Quaternionf(transformation.leftRotation),
+        Vector3f(transformation.scale),
+        Quaternionf(transformation.rightRotation)
+    )
+
+    private fun validMatrix(matrix: Matrix4f): Boolean {
+        for (column in 0..3) {
+            for (row in 0..3) {
+                if (!matrix.get(column, row).isFinite()) return false
+            }
+        }
+        if (matrix.m03() != 0.0f || matrix.m13() != 0.0f ||
+            matrix.m23() != 0.0f || matrix.m33() != 1.0f
+        ) return false
+        val determinant = matrix.determinant()
+        if (!determinant.isFinite() || determinant == 0.0f) return false
+        return validScale(matrix.getScale(Vector3f()))
+    }
+
+    private fun validScale(scale: Vector3f): Boolean =
+        validMatrixScale(scale.x) && validMatrixScale(scale.y) && validMatrixScale(scale.z)
+
+    private fun validMatrixScale(value: Float): Boolean {
+        if (!value.isFinite()) return false
+        val magnitude = abs(value)
+        return magnitude >= MIN_SCALE && magnitude <= MAX_SCALE
+    }
+
+    private fun matricesClose(first: Matrix4f, second: Matrix4f): Boolean {
+        val tolerance = READBACK_EPSILON * maxOf(matrixMagnitude(first), matrixMagnitude(second))
+        for (column in 0..3) {
+            for (row in 0..3) {
+                val difference = abs(first.get(column, row) - second.get(column, row))
+                if (!difference.isFinite() || difference > tolerance) return false
+            }
+        }
+        return true
+    }
+
+    private fun matrixMagnitude(matrix: Matrix4f): Float {
+        var magnitude = 1.0f
+        for (column in 0..2) {
+            for (row in 0..3) {
+                magnitude = maxOf(magnitude, abs(matrix.get(column, row)))
+            }
+        }
+        return magnitude
+    }
+
     private fun matricesEqual(first: Matrix4f, second: Matrix4f): Boolean {
         for (column in 0..3) {
             for (row in 0..3) {
@@ -529,6 +647,14 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
     private fun rebase(session: ScalingSession, display: Display, eye: Location) {
         val active = session.active ?: return
+        val transformation = display.transformation
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        if (active.frame.mode == TranslationMode.GLOBAL &&
+            (!validMatrix(matrix) || !validScale(transformation.scale))
+        ) {
+            rejectGlobal(session, display, active, eye)
+            return
+        }
         val frame = computeFrame(display, active.frame.mode)
         val axisVector = frame.directions[active.axis]
         val basis = cameraBasis(eye)
@@ -541,18 +667,19 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             updateOccluders(session, eye)
             return
         }
-        val transformation = display.transformation
         session.active = ActiveScaling(
             active.axis,
             frame,
             boundsCenter(DisplayRaycast.bounds(display)),
+            linearMatrix(matrix),
             sanitizeScale(scaleComponent(transformation.scale, active.axis)),
             basis.forward,
             basis.right,
             basis.up,
             axisVector,
             scalar,
-            DisplayRaycast.transformationMatrix(display)
+            Matrix4f(matrix),
+            copyTransformation(transformation)
         )
         session.hoveredAxis = active.axis
         updateAxes(session)
@@ -669,7 +796,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         private const val SCALE_SPEED = 2.0
         private const val MIN_SCALE = 0.01f
         private const val MAX_SCALE = 100.0f
-        private const val GLOBAL_AXIS_ALIGNMENT = 0.9999f
+        private const val READBACK_EPSILON = 0.001f
         private const val TRANSFORM_EPSILON = 0.0001f
         private const val LOCATION_EPSILON_SQUARED = 0.000001
     }
