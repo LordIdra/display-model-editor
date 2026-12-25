@@ -1,0 +1,39 @@
+package io.github.lordidra.displaymodeleditor
+
+import io.github.pylonmc.rebar.addon.RebarAddon
+import org.bukkit.Material
+import org.bukkit.permissions.Permission
+import org.bukkit.permissions.PermissionDefault
+import org.bukkit.plugin.java.JavaPlugin
+import java.util.Locale
+
+@Suppress("unused")
+class DisplayModelEditor : JavaPlugin(), RebarAddon {
+
+    override fun onEnable() {
+        registerWithRebar()
+        instance = this
+        server.pluginManager.addPermission(Permission(DisplayModelCreatorBlock.OPEN_PERMISSION, PermissionDefault.OP))
+        temporaryDisplayManager = TemporaryDisplayManager(this)
+        selectionManager = DisplaySelectionManager(this)
+        translationManager = TranslationManager(this)
+        EditorCategory.initialize()
+        Items.initialize()
+        FooterCleanup.initialize(this)
+    }
+
+    override val javaPlugin: JavaPlugin = this
+    override val material = Material.ITEM_FRAME
+    override val defaultLanguage: Locale = Locale.ENGLISH
+
+    companion object {
+        lateinit var instance: DisplayModelEditor
+            private set
+        lateinit var temporaryDisplayManager: TemporaryDisplayManager
+            private set
+        lateinit var selectionManager: DisplaySelectionManager
+            private set
+        lateinit var translationManager: TranslationManager
+            private set
+    }
+}

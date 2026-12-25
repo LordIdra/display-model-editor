@@ -1,0 +1,333 @@
+package io.github.lordidra.displaymodeleditor
+
+import io.github.pylonmc.rebar.item.RebarItem
+import io.papermc.paper.event.player.PlayerPickItemEvent
+import net.kyori.adventure.text.Component
+import org.bukkit.Bukkit
+import org.bukkit.Material
+import org.bukkit.block.data.BlockData
+import org.bukkit.entity.BlockDisplay
+import org.bukkit.entity.Display
+import org.bukkit.entity.ItemDisplay
+import org.bukkit.entity.Player
+import org.bukkit.entity.TextDisplay
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.server.PluginDisableEvent
+import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.java.JavaPlugin
+import org.bukkit.scheduler.BukkitTask
+import org.bukkit.util.BoundingBox
+import org.bukkit.util.Transformation
+import org.joml.AxisAngle4f
+import org.joml.Matrix4f
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import java.util.UUID
+import kotlin.math.ln
+
+class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
+    private val selections = mutableMapOf<UUID, UUID>()
+    private val outlines = mutableMapOf<UUID, Outline>()
+    private val tunneledDisplays = mutableMapOf<UUID, MutableMap<UUID, OriginalState>>()
+    private var updateTask: BukkitTask? = null
+
+    init {
+        plugin.server.pluginManager.registerEvents(this, plugin)
+        updateTask = plugin.server.scheduler.runTaskTimer(
+            plugin,
+            Runnable { updateOutlines() },
+            0L,
+            UPDATE_PERIOD_TICKS
+        )
+    }
+
+    fun select(player: Player, display: Display) {
+        restoreTunneled(player.uniqueId)
+        if (DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) return
+        if (selections[player.uniqueId] == display.uniqueId) {
+            updateOutline(player, display)
+            return
+        }
+        clear(player)
+        selections[player.uniqueId] = display.uniqueId
+        updateOutline(player, display)
+    }
+
+    fun selectedDisplay(player: Player): Display? {
+        val uuid = selections[player.uniqueId] ?: return null
+        val display = Bukkit.getEntity(uuid) as? Display
+        if (display == null || DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) {
+            clear(player)
+            return null
+        }
+        return display
+    }
+
+    fun clear(player: Player) {
+        restoreTunneled(player.uniqueId)
+        selections.remove(player.uniqueId)
+        clearOutline(player.uniqueId)
+    }
+
+    private fun updateOutlines() {
+        val trackedIds = selections.keys + outlines.keys + tunneledDisplays.keys
+        for (playerId in trackedIds) {
+            val player = Bukkit.getPlayer(playerId)
+            if (player == null) {
+                restoreTunneled(playerId)
+                selections.remove(playerId)
+                clearOutline(playerId)
+                continue
+            }
+            if (playerId !in selections) continue
+            val display = selectedDisplay(player) ?: continue
+            if (display.world != player.world) clear(player)
+        }
+
+        for (player in plugin.server.onlinePlayers) {
+            val tool = editTool(player)
+            if (tool == null) {
+                clearOutline(player.uniqueId)
+                continue
+            }
+            val display = DisplayRaycast.raycast(player)?.display
+            if (display == null) {
+                clearOutline(player.uniqueId)
+                continue
+            }
+            updateOutline(player, display, tool)
+        }
+    }
+
+    private fun editTool(player: Player): DisplayEditTool? = RebarItem.fromStack(
+        player.inventory.itemInMainHand,
+        DisplayEditTool::class.java
+    )
+
+    private fun updateOutline(
+        player: Player,
+        display: Display,
+        tool: DisplayEditTool? = editTool(player)
+    ) {
+        if (tool == null || display.world != player.world || DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) {
+            clearOutline(player.uniqueId)
+            return
+        }
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val determinant = matrix.determinant()
+        if (determinant == 0.0f || !determinant.isFinite()) {
+            clearOutline(player.uniqueId)
+            return
+        }
+
+        val bounds = DisplayRaycast.bounds(display)
+        val edges = outlineEdges(bounds)
+        val corners = outlineCorners(bounds)
+        val thickness = outlineThickness(matrix, bounds)
+        val compatible = tool.canEdit(display)
+        val toolKey = tool.key.toString()
+        val current = outlines[player.uniqueId]
+        if (current == null ||
+            current.targetId != display.uniqueId ||
+            current.toolKey != toolKey ||
+            current.compatible != compatible ||
+            current.displays.size != edges.size + corners.size ||
+            current.displays.any { !it.isValid }
+        ) {
+            clearOutline(player.uniqueId)
+            val edgeMaterial = if (compatible) Material.PINK_CONCRETE else Material.RED_CONCRETE
+            val displays = edges.map { spawnOutlineDisplay(player, display, edgeMaterial) } +
+                corners.map {
+                    spawnOutlineDisplay(
+                        player,
+                        display,
+                        if (compatible) Material.PURPLE_CONCRETE else Material.RED_CONCRETE
+                    )
+                }
+            outlines[player.uniqueId] = Outline(player, display.uniqueId, toolKey, compatible, displays)
+        }
+
+        val outline = outlines[player.uniqueId] ?: return
+        outline.displays.forEachIndexed { index, itemDisplay ->
+            if (index < edges.size) {
+                updateEdge(itemDisplay, display, matrix, edges[index], thickness)
+            } else {
+                updateCorner(itemDisplay, display, matrix, corners[index - edges.size], thickness * 1.6f)
+            }
+        }
+    }
+
+    private fun spawnOutlineDisplay(player: Player, display: Display, material: Material): ItemDisplay {
+        val itemDisplay = DisplayModelEditor.temporaryDisplayManager.spawn(
+            player,
+            display.location,
+            ItemStack(material)
+        )
+        itemDisplay.brightness = Display.Brightness(MAX_BRIGHTNESS, MAX_BRIGHTNESS)
+        return itemDisplay
+    }
+
+    private fun updateEdge(itemDisplay: ItemDisplay, display: Display, matrix: Matrix4f, edge: Edge, thickness: Float) {
+        val center = Vector3f(edge.start).add(edge.end).mul(0.5f).mulPosition(matrix)
+        val direction = Vector3f(edge.end).sub(edge.start).mulDirection(matrix)
+        val length = direction.length()
+        if (length == 0.0f || !length.isFinite()) return
+
+        val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction.normalize())
+        itemDisplay.teleport(display.location)
+        itemDisplay.transformation = Transformation(
+            center,
+            AxisAngle4f(rotation),
+            Vector3f(thickness, length, thickness),
+            AxisAngle4f()
+        )
+    }
+
+    private fun updateCorner(itemDisplay: ItemDisplay, display: Display, matrix: Matrix4f, corner: Vector3f, size: Float) {
+        val center = Vector3f(corner).mulPosition(matrix)
+        itemDisplay.teleport(display.location)
+        itemDisplay.transformation = Transformation(
+            center,
+            AxisAngle4f(),
+            Vector3f(size, size, size),
+            AxisAngle4f()
+        )
+    }
+
+    private fun outlineThickness(matrix: Matrix4f, bounds: BoundingBox): Float {
+        val scale = matrix.getScale(Vector3f())
+        val localSize = maxOf(
+            bounds.max.x - bounds.min.x,
+            bounds.max.y - bounds.min.y,
+            bounds.max.z - bounds.min.z
+        )
+        val displaySize = localSize * maxOf(scale.x, scale.y, scale.z)
+        return (0.02 * ln(1.0 + displaySize * 10.0)).coerceIn(0.01, 0.08).toFloat()
+    }
+
+    private fun outlineEdges(bounds: BoundingBox): List<Edge> {
+        val min = bounds.min.toVector3f()
+        val max = bounds.max.toVector3f()
+        return listOf(
+            Edge(Vector3f(min.x, min.y, min.z), Vector3f(max.x, min.y, min.z)),
+            Edge(Vector3f(max.x, min.y, min.z), Vector3f(max.x, min.y, max.z)),
+            Edge(Vector3f(max.x, min.y, max.z), Vector3f(min.x, min.y, max.z)),
+            Edge(Vector3f(min.x, min.y, max.z), Vector3f(min.x, min.y, min.z)),
+            Edge(Vector3f(min.x, max.y, min.z), Vector3f(max.x, max.y, min.z)),
+            Edge(Vector3f(max.x, max.y, min.z), Vector3f(max.x, max.y, max.z)),
+            Edge(Vector3f(max.x, max.y, max.z), Vector3f(min.x, max.y, max.z)),
+            Edge(Vector3f(min.x, max.y, max.z), Vector3f(min.x, max.y, min.z)),
+            Edge(Vector3f(min.x, min.y, min.z), Vector3f(min.x, max.y, min.z)),
+            Edge(Vector3f(max.x, min.y, min.z), Vector3f(max.x, max.y, min.z)),
+            Edge(Vector3f(max.x, min.y, max.z), Vector3f(max.x, max.y, max.z)),
+            Edge(Vector3f(min.x, min.y, max.z), Vector3f(min.x, max.y, max.z))
+        )
+    }
+
+    private fun outlineCorners(bounds: BoundingBox): List<Vector3f> {
+        val min = bounds.min.toVector3f()
+        val max = bounds.max.toVector3f()
+        return listOf(
+            Vector3f(min.x, min.y, min.z),
+            Vector3f(min.x, min.y, max.z),
+            Vector3f(min.x, max.y, min.z),
+            Vector3f(min.x, max.y, max.z),
+            Vector3f(max.x, min.y, min.z),
+            Vector3f(max.x, min.y, max.z),
+            Vector3f(max.x, max.y, min.z),
+            Vector3f(max.x, max.y, max.z)
+        )
+    }
+
+    private fun clearOutline(playerId: UUID) {
+        val outline = outlines.remove(playerId) ?: return
+        outline.displays.forEach {
+            DisplayModelEditor.temporaryDisplayManager.remove(outline.player, it)
+        }
+    }
+
+    @EventHandler
+    fun onPickItem(event: PlayerPickItemEvent) {
+        val player = event.player
+        if (RebarItem.fromStack(player.inventory.itemInMainHand, DisplayEditTool::class.java) == null) return
+        val display = DisplayRaycast.raycast(player)?.display ?: return
+        if (!tunnel(player, display)) return
+        event.isCancelled = true
+    }
+
+    fun tunnel(player: Player, display: Display): Boolean {
+        if (DisplayRaycast.TUNNELING_TAG in display.scoreboardTags) return false
+        val original = when (display) {
+            is ItemDisplay -> OriginalState.Item(display.itemStack.clone()).also {
+                display.setItemStack(ItemStack(stainedGlass(display.itemStack.type)))
+            }
+            is BlockDisplay -> OriginalState.Block(display.block.clone()).also {
+                display.setBlock(stainedGlass(display.block.material).createBlockData())
+            }
+            is TextDisplay -> OriginalState.Text(display.text()).also {
+                display.text(Component.empty())
+            }
+            else -> return false
+        }
+        tunneledDisplays.computeIfAbsent(player.uniqueId) { mutableMapOf() }[display.uniqueId] = original
+        display.addScoreboardTag(DisplayRaycast.TUNNELING_TAG)
+        return true
+    }
+
+    private fun restoreTunneled(playerId: UUID) {
+        val displays = tunneledDisplays.remove(playerId) ?: return
+        displays.forEach { (displayId, original) ->
+            val display = Bukkit.getEntity(displayId) as? Display ?: return@forEach
+            when (original) {
+                is OriginalState.Item -> (display as? ItemDisplay)?.setItemStack(original.itemStack)
+                is OriginalState.Block -> (display as? BlockDisplay)?.setBlock(original.blockData)
+                is OriginalState.Text -> (display as? TextDisplay)?.text(original.text)
+            }
+            display.removeScoreboardTag(DisplayRaycast.TUNNELING_TAG)
+        }
+    }
+
+    @EventHandler
+    fun onPlayerQuit(event: PlayerQuitEvent) {
+        clear(event.player)
+    }
+
+    @EventHandler
+    fun onPlayerChangedWorld(event: PlayerChangedWorldEvent) {
+        clear(event.player)
+    }
+
+    @EventHandler
+    fun onPluginDisable(event: PluginDisableEvent) {
+        if (event.plugin != plugin) return
+        updateTask?.cancel()
+        updateTask = null
+        tunneledDisplays.keys.toList().forEach { restoreTunneled(it) }
+        selections.clear()
+        outlines.keys.toList().forEach { clearOutline(it) }
+    }
+
+    private data class Outline(
+        val player: Player,
+        val targetId: UUID,
+        val toolKey: String,
+        val compatible: Boolean,
+        val displays: List<ItemDisplay>
+    )
+
+    private data class Edge(val start: Vector3f, val end: Vector3f)
+
+    private sealed interface OriginalState {
+        data class Item(val itemStack: ItemStack) : OriginalState
+        data class Block(val blockData: BlockData) : OriginalState
+        data class Text(val text: Component) : OriginalState
+    }
+
+    companion object {
+        private const val MAX_BRIGHTNESS = 15
+        private const val UPDATE_PERIOD_TICKS = 2L
+    }
+}

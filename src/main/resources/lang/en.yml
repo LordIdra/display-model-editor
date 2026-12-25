@@ -1,0 +1,52 @@
+addon: "Display Model Editor"
+
+item:
+  display_model_creator:
+    name: "Display Model Creator"
+  create_display:
+    name: "Create Display"
+  edit_material:
+    name: "Edit Material"
+  edit_text:
+    name: "Edit Text"
+  translate:
+    name: "Translate"
+
+gui:
+  change_material: "Change material"
+  edit_material: "Edit material"
+  apply: "Apply material"
+  delete: "Delete"
+
+lore:
+  option: "<#999999>◆ %option%"
+  option_selected: "<#999999>◆ <white><bold>%option%</bold></white>"
+  tunnel:
+    native: "<arrow> <insn>Middle click</insn> to tunnel where supported"
+    sneak: "<arrow> <insn>Sneak right click</insn> to tunnel repeatedly"
+  create:
+    description: "<arrow> Create item, block, and text displays"
+    place: "<arrow> <insn>Right click</insn> to place"
+    cycle: "<arrow> <insn>Sneak scroll</insn> to cycle"
+  material:
+    description: "<arrow> Change the selected display's material"
+    edit: "<arrow> <insn>Right click</insn> to edit"
+  text:
+    description: "<arrow> Edit text displays"
+    edit: "<arrow> <insn>Right click</insn> to edit text"
+  translate:
+    description: "<arrow> Move displays along an axis"
+    start: "<arrow> <insn>Right click an axis</insn> to start translating"
+    stop: "<arrow> <insn>Right click again</insn> to stop"
+    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
+  alignment:
+    description: "<arrow> Change the text alignment"
+    cycle: "<arrow> <insn>Click</insn> to cycle alignment"
+  billboard:
+    description: "<arrow> Change how the text faces players"
+    cycle: "<arrow> <insn>Click</insn> to cycle billboard mode"
+
+guide:
+  page:
+    display_model_editor: "Display Model Editor"
+    material_search: "Search materials"

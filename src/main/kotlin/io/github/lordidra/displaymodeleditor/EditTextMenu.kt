@@ -1,0 +1,103 @@
+package io.github.lordidra.displaymodeleditor
+
+import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
+import io.github.pylonmc.rebar.util.gui.GuiItems
+import net.kyori.adventure.text.Component
+import org.bukkit.Bukkit
+import org.bukkit.Material
+import org.bukkit.entity.Display
+import org.bukkit.entity.Player
+import org.bukkit.entity.TextDisplay
+import org.bukkit.event.inventory.ClickType
+import xyz.xenondevs.invui.Click
+import xyz.xenondevs.invui.gui.Gui
+import xyz.xenondevs.invui.item.AbstractBoundItem
+import xyz.xenondevs.invui.item.ItemProvider
+import xyz.xenondevs.invui.window.Window
+import java.util.UUID
+
+class EditTextMenu(private val displayId: UUID) {
+    fun open(player: Player) {
+        if (textDisplay() == null) return
+        val gui = Gui.builder()
+            .setStructure("# # E A B # # # #")
+            .addIngredient('#', GuiItems.background())
+            .addIngredient('E', EditTextButton())
+            .addIngredient('A', AlignmentButton())
+            .addIngredient('B', BillboardButton())
+            .build()
+        Window.builder()
+            .setUpperGui(gui)
+            .setTitle(Component.text("Edit text display"))
+            .setViewer(player)
+            .build()
+            .open()
+    }
+
+    private fun textDisplay(): TextDisplay? = Bukkit.getEntity(displayId) as? TextDisplay
+
+    private inner class EditTextButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider =
+            ItemStackBuilder.of(Material.NAME_TAG)
+                .name(Component.text("Edit text"))
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) {
+            if (clickType != ClickType.LEFT || textDisplay() == null) return
+            TextInputWindow(displayId).open(player)
+        }
+    }
+
+    private inner class AlignmentButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider {
+            val display = textDisplay()
+            val builder = ItemStackBuilder.of(if (display == null) Material.BARRIER else Material.OAK_SIGN)
+                .name(Component.text("Alignment"))
+            if (display != null) {
+                builder.clearLore().lore(
+                    ModeLore.of(
+                        "displaymodeleditor.lore.alignment.description",
+                        listOf("displaymodeleditor.lore.alignment.cycle"),
+                        TextDisplay.TextAlignment.entries.map { ModeLore.label(it.name) },
+                        ModeLore.label(display.alignment.name)
+                    )
+                )
+            }
+            return builder
+        }
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) {
+            if (clickType != ClickType.LEFT) return
+            val display = textDisplay() ?: return
+            val alignments = TextDisplay.TextAlignment.entries
+            display.setAlignment(alignments[(display.alignment.ordinal + 1) % alignments.size])
+            notifyWindows()
+        }
+    }
+
+    private inner class BillboardButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider {
+            val display = textDisplay()
+            val builder = ItemStackBuilder.of(if (display == null) Material.BARRIER else Material.ITEM_FRAME)
+                .name(Component.text("Billboard"))
+            if (display != null) {
+                builder.clearLore().lore(
+                    ModeLore.of(
+                        "displaymodeleditor.lore.billboard.description",
+                        listOf("displaymodeleditor.lore.billboard.cycle"),
+                        Display.Billboard.entries.map { ModeLore.label(it.name) },
+                        ModeLore.label(display.billboard.name)
+                    )
+                )
+            }
+            return builder
+        }
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) {
+            if (clickType != ClickType.LEFT) return
+            val display = textDisplay() ?: return
+            val billboards = Display.Billboard.entries
+            display.setBillboard(billboards[(display.billboard.ordinal + 1) % billboards.size])
+            notifyWindows()
+        }
+    }
+}
