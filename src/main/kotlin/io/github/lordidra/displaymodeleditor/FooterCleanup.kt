@@ -41,6 +41,11 @@ object FooterCleanup : Listener {
             is TranslateTool -> stack.lore(TranslateTool.lore(item.currentMode()))
             is ScaleTool -> stack.lore(ScaleTool.lore(item.currentMode()))
             is RotateTool -> stack.lore(RotateTool.lore(item.currentMode()))
+            is GridTool -> stack.lore(GridTool.lore())
+            is LabelTool -> stack.lore(LabelTool.lore())
+            is BrightnessTool -> stack.lore(BrightnessTool.lore())
+            is GlowColorTool -> stack.lore(GlowColorTool.lore())
+            is BillboardTool -> stack.lore(BillboardTool.lore())
             else -> stack.lore(
                 stack.lore().orEmpty().filter { plainText.serialize(it) != "Display Model Editor" }
             )

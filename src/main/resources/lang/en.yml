@@ -15,6 +15,16 @@ item:
     name: "Scale"
   rotate:
     name: "Rotate"
+  grid:
+    name: "Grid"
+  label:
+    name: "Label"
+  brightness:
+    name: "Brightness"
+  glow_color:
+    name: "Glow Color"
+  billboard:
+    name: "Billboard"
 
 gui:
   change_material: "Change material"
@@ -58,6 +68,25 @@ lore:
     start: "<arrow> <insn>Right click an axis</insn> to start rotating"
     stop: "<arrow> <insn>Right click again</insn> to stop"
     cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
+  grid:
+    description: "<arrow> Toggle grid snapping and change the grid size"
+    toggle: "<arrow> <insn>Left click</insn> to toggle grid snapping"
+    size: "<arrow> <insn>Right click</insn> to change the grid size"
+  label:
+    description: "<arrow> Edit display labels"
+    edit: "<arrow> <insn>Right click</insn> to edit the label"
+    clear: "<arrow> <insn>Left click</insn> to clear the label"
+  brightness:
+    description: "<arrow> Change display brightness"
+    edit: "<arrow> <insn>Right click</insn> to edit the brightness"
+    clear: "<arrow> <insn>Left click</insn> to reset the brightness"
+  glow:
+    description: "<arrow> Change the display glow color"
+    pick: "<arrow> <insn>Right click</insn> to choose a glow color"
+    clear: "<arrow> <insn>Left click</insn> to clear the glow color"
+  billboard_tool:
+    description: "<arrow> Change how the display faces players"
+    cycle: "<arrow> <insn>Right click</insn> to cycle billboard mode"
   alignment:
     description: "<arrow> Change the text alignment"
     cycle: "<arrow> <insn>Click</insn> to cycle alignment"
