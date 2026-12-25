@@ -6,6 +6,7 @@ import org.bukkit.entity.Player
 import java.util.UUID
 
 private val explicitActionBarUntil = mutableMapOf<UUID, Long>()
+private val persistentActionBars = mutableMapOf<UUID, Component>()
 private const val EXPLICIT_ACTION_BAR_MILLIS = 3_000L
 
 fun Player.sendHumanizedActionBar(name: String) {
@@ -28,6 +29,30 @@ fun Player.sendHumanizedActionBar(name: String) {
 fun Player.sendHumanizedActionBar(component: Component) {
     explicitActionBarUntil[uniqueId] = System.currentTimeMillis() + EXPLICIT_ACTION_BAR_MILLIS
     sendActionBar(component)
+}
+
+internal fun Player.sendPersistentActionBar(component: Component) {
+    persistentActionBars[uniqueId] = component
+    if (!hasExplicitActionBarMessage()) sendActionBar(component)
+}
+
+internal fun Player.clearPersistentActionBar() {
+    val removed = persistentActionBars.remove(uniqueId) != null
+    if (removed && !hasExplicitActionBarMessage()) sendActionBar(Component.empty())
+}
+
+internal fun Player.persistentActionBarComponent(): Component? = persistentActionBars[uniqueId]
+
+internal fun Player.hasPersistentActionBarMessage(): Boolean = persistentActionBars.containsKey(uniqueId)
+
+internal fun persistentActionBarPlayerIds(): Set<UUID> = persistentActionBars.keys.toSet()
+
+internal fun clearPersistentActionBarMessage(playerId: UUID) {
+    persistentActionBars.remove(playerId)
+}
+
+internal fun clearPersistentActionBarMessages() {
+    persistentActionBars.clear()
 }
 
 internal fun Player.hasExplicitActionBarMessage(): Boolean {
