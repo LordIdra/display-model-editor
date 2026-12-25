@@ -121,11 +121,17 @@ The rotation tool should work in the same way, except when you start rotating, i
 
 Shift+scrolling for each tool should swap between local and global transformation. Should default to local for translation, global for rotation/scaling.
 
+### Issues with scaling/rotation tools
+
+- Please change the scaling tool to show cubes you can click to start scaling, instead of lines
+- Please change the rotation tool to have one display going through instead of one each side, and rotate it by 45 degrees on its axis.
+- Please change the blue concrete to cyan
+- Weirdly, after a bit of messing around I can now only see the blue axis on scaling tool whenever I right click two of the displays. Not sure what caused it or how to reproduce.
+- Rotation tool appears to be rotating by the edge. So, for example the display will appear tilted at 45 degrees when I select the north rotation point, and becomes aligned cardinally when I choose a point at 45 degrees. The expected behaviour is that it's at zero degrees.
+
 ### Phase 4
 
-Add snapping to a grid which all tools abide to. Add a grid tool which toggles grid on left click and allows you to right click and then select the grid size (0.01, 0.05, 0.1, 0.5, 1.0) from a GUI. You will have to account for local vs global transformations.
-
-Visualise the grid when translating/scaling with small yellow concrete 3d crosses, 3 concrete x/y/z
+Add snapping to a grid which all tools abide to. Add a grid tool which toggles grid on left click and allows you to right click and then select the grid size (0.01, 0.05, 0.1, 0.5, 1.0) from a GUI. You will have to account for local vs global transformations. Visualise the grid when translating/scaling with small yellow concrete 3d crosses, 3 concrete x/y/z
 
 Add interpolation whenever the transformation is updated, translation/scale/rotation
 
@@ -153,3 +159,4 @@ Add action bar messages when cycling a tool which send e.g. 'Horizontal', 'Item 
 ### Phase 8
 
 Integrate labelling into the export/import functionality by using the addEntity methods with the labels.
+
