@@ -1,5 +1,6 @@
 package io.github.lordidra.displaymodeleditor
 
+import io.github.pylonmc.rebar.i18n.RebarArgument
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import io.github.pylonmc.rebar.util.gui.GuiItems
 import net.kyori.adventure.text.Component
@@ -22,7 +23,7 @@ class GridSizeMenu {
         }
         Window.builder()
             .setUpperGui(builder.build())
-            .setTitle(Component.text("Grid size"))
+            .setTitle(Component.translatable("displaymodeleditor.gui.grid_size"))
             .setViewer(player)
             .build()
             .open()
@@ -37,7 +38,12 @@ class GridSizeMenu {
             if (clickType != ClickType.LEFT) return
             DisplayModelEditor.gridManager.setSize(player, size)
             DisplayModelEditor.gridManager.setEnabled(player, true)
-            player.sendHumanizedActionBar("GRID_SIZE_$size")
+            player.sendHumanizedActionBar(
+                Component.translatable(
+                    "displaymodeleditor.action_bar.grid_size",
+                    RebarArgument.of("size", size)
+                )
+            )
             player.closeInventory()
         }
     }

@@ -8,51 +8,51 @@ object Items {
     val displayModelCreator = ItemStackBuilder.rebar(
         Material.SMOOTH_STONE,
         Keys.key("display_model_creator")
-    ).build()
+    ).clearLore().build()
     val createDisplayTool = ItemStackBuilder.rebar(
         Material.BLAZE_ROD,
         Keys.key("create_display")
-    ).lore(CreateDisplayTool.lore(DisplayType.ITEM)).build()
+    ).clearLore().lore(CreateDisplayTool.lore(DisplayType.ITEM)).build()
     val editMaterialTool = ItemStackBuilder.rebar(
         Material.BRUSH,
         Keys.key("edit_material")
-    ).lore(EditMaterialTool.lore()).build()
+    ).clearLore().lore(EditMaterialTool.lore()).build()
     val editTextTool = ItemStackBuilder.rebar(
         Material.NAME_TAG,
         Keys.key("edit_text")
-    ).lore(EditTextTool.lore()).build()
+    ).clearLore().lore(EditTextTool.lore()).build()
     val translateTool = ItemStackBuilder.rebar(
         Material.ARROW,
         Keys.key("translate")
-    ).lore(TranslateTool.lore()).build()
+    ).clearLore().lore(TranslateTool.lore()).build()
     val scaleTool = ItemStackBuilder.rebar(
         Material.SLIME_BALL,
         Keys.key("scale")
-    ).lore(ScaleTool.lore()).build()
+    ).clearLore().lore(ScaleTool.lore()).build()
     val rotateTool = ItemStackBuilder.rebar(
         Material.COMPASS,
         Keys.key("rotate")
-    ).lore(RotateTool.lore()).build()
+    ).clearLore().lore(RotateTool.lore()).build()
     val gridTool = ItemStackBuilder.rebar(
         GridTool.ITEM_MATERIAL,
         Keys.key(GridTool.ITEM_KEY)
-    ).lore(GridTool.lore()).build()
+    ).clearLore().lore(GridTool.lore()).build()
     val labelTool = ItemStackBuilder.rebar(
         LabelTool.ITEM_MATERIAL,
         Keys.key(LabelTool.ITEM_KEY)
-    ).lore(LabelTool.lore()).build()
+    ).clearLore().lore(LabelTool.lore()).build()
     val brightnessTool = ItemStackBuilder.rebar(
         BrightnessTool.ITEM_MATERIAL,
         Keys.key(BrightnessTool.ITEM_KEY)
-    ).lore(BrightnessTool.lore()).build()
+    ).clearLore().lore(BrightnessTool.lore()).build()
     val glowColorTool = ItemStackBuilder.rebar(
         Material.FIREWORK_STAR,
         Keys.key("glow_color")
-    ).lore(GlowColorTool.lore()).build()
+    ).clearLore().lore(GlowColorTool.lore()).build()
     val billboardTool = ItemStackBuilder.rebar(
         Material.BOOK,
         Keys.key("billboard")
-    ).lore(BillboardTool.lore()).build()
+    ).clearLore().lore(BillboardTool.lore()).build()
 
     fun initialize() {
         RebarItem.register<RebarItem>(displayModelCreator)

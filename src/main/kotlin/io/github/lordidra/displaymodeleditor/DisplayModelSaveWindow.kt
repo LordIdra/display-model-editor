@@ -3,6 +3,7 @@ package io.github.lordidra.displaymodeleditor
 import io.github.lordidra.displaymodeleditor.model.DisplayModelSourceRenderer
 import io.github.lordidra.displaymodeleditor.model.JavaDisplayModelSourceRenderer
 import io.github.lordidra.displaymodeleditor.model.KotlinDisplayModelSourceRenderer
+import io.github.pylonmc.rebar.i18n.RebarArgument
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import io.github.pylonmc.rebar.util.gui.GuiItems
 import net.kyori.adventure.text.Component
@@ -31,16 +32,21 @@ class DisplayModelSaveWindow(
             .addIngredient('#', GuiItems.background())
             .addIngredient(
                 'J',
-                SourceButton(Material.PINK_CONCRETE, "Java", JavaDisplayModelSourceRenderer(), select)
+                SourceButton(Material.PINK_CONCRETE, JavaDisplayModelSourceRenderer(), select)
             )
             .addIngredient(
                 'K',
-                SourceButton(Material.PURPLE_CONCRETE, "Kotlin", KotlinDisplayModelSourceRenderer(), select)
+                SourceButton(Material.PURPLE_CONCRETE, KotlinDisplayModelSourceRenderer(), select)
             )
             .build()
         Window.builder()
             .setUpperGui(gui)
-            .setTitle(Component.text("Save model: $modelName"))
+            .setTitle(
+                Component.translatable(
+                    "displaymodeleditor.gui.save_model",
+                    RebarArgument.of("modelName", modelName)
+                )
+            )
             .setViewer(player)
             .addCloseHandler {
                 if (!handled && player.isOnline && DisplayModelEditor.instance.isEnabled) {
@@ -58,15 +64,24 @@ class DisplayModelSaveWindow(
 
     private inner class SourceButton(
         private val material: Material,
-        private val label: String,
         private val renderer: DisplayModelSourceRenderer,
         private val onSelect: (Player, DisplayModelSourceRenderer) -> Unit
     ) : AbstractBoundItem() {
         override fun getItemProvider(player: Player): ItemProvider =
             ItemStackBuilder.of(material)
-                .name(Component.text("Save as $label"))
+                .name(
+                    Component.translatable(
+                        "displaymodeleditor.gui.save_as",
+                        RebarArgument.of("language", ModeLore.option(renderer.language))
+                    )
+                )
                 .clearLore()
-                .lore("<arrow> Creates a new ${renderer.language.extension} version")
+                .lore(
+                    Component.translatable(
+                        "displaymodeleditor.lore.model.save_source",
+                        RebarArgument.of("extension", renderer.language.extension)
+                    )
+                )
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return

@@ -7,6 +7,7 @@ import io.github.lordidra.displaymodeleditor.model.DisplayModelRuntimeImporter
 import io.github.lordidra.displaymodeleditor.model.DisplayModelSourceLanguage
 import io.github.lordidra.displaymodeleditor.model.DisplayModelVersion
 import io.github.lordidra.displaymodeleditor.model.FileDisplayModelRepository
+import io.github.pylonmc.rebar.i18n.RebarArgument
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import io.github.pylonmc.rebar.util.gui.GuiItems
 import net.kyori.adventure.text.Component
@@ -32,7 +33,12 @@ class DisplayModelVersionWindow(
 
     private fun show(player: Player, requestedPage: Int) {
         if (!DisplayModelNames.isValid(modelName)) {
-            player.sendMessage(Component.text("Invalid model name: $modelName", NamedTextColor.RED))
+            player.sendMessage(
+                Component.translatable(
+                    "displaymodeleditor.gui.invalid_model_name",
+                    RebarArgument.of("modelName", modelName)
+                ).color(NamedTextColor.RED)
+            )
             return
         }
         val versions = try {
@@ -42,16 +48,20 @@ class DisplayModelVersionWindow(
             )
         } catch (failure: Exception) {
             player.sendMessage(
-                Component.text(
-                    "Could not list versions of '$modelName': ${failureReason(failure)}.",
-                    NamedTextColor.RED
-                )
+                Component.translatable(
+                    "displaymodeleditor.gui.versions_list_failed",
+                    RebarArgument.of("modelName", modelName),
+                    RebarArgument.of("reason", failureReason(failure))
+                ).color(NamedTextColor.RED)
             )
             return
         }
         if (versions.isEmpty()) {
             player.sendMessage(
-                Component.text("Model '$modelName' has no importable versions.", NamedTextColor.RED)
+                Component.translatable(
+                    "displaymodeleditor.gui.no_importable_versions",
+                    RebarArgument.of("modelName", modelName)
+                ).color(NamedTextColor.RED)
             )
             return
         }
@@ -68,22 +78,43 @@ class DisplayModelVersionWindow(
                 'I',
                 Item.simple(
                     ItemStackBuilder.of(Material.PAPER)
-                        .name(Component.text("Page ${page + 1} of $pageCount"))
+                        .name(
+                            Component.translatable(
+                                "displaymodeleditor.gui.page",
+                                RebarArgument.of("page", page + 1),
+                                RebarArgument.of("pageCount", pageCount)
+                            )
+                        )
                         .build()
                 )
             )
         if (page > 0) {
-            builder.addIngredient('P', DisplayModelPageButton("Previous page", page - 1) { show(player, it) })
+            builder.addIngredient(
+                'P',
+                DisplayModelPageButton(
+                    Component.translatable("displaymodeleditor.gui.previous_page"), page - 1
+                ) { show(player, it) }
+            )
         }
         if (page + 1 < pageCount) {
-            builder.addIngredient('N', DisplayModelPageButton("Next page", page + 1) { show(player, it) })
+            builder.addIngredient(
+                'N',
+                DisplayModelPageButton(
+                    Component.translatable("displaymodeleditor.gui.next_page"), page + 1
+                ) { show(player, it) }
+            )
         }
         visibleVersions.forEachIndexed { index, version ->
             builder.addIngredient(contentKey(index), VersionButton(version))
         }
         Window.builder()
             .setUpperGui(builder.build())
-            .setTitle(Component.text("Versions: $modelName"))
+            .setTitle(
+                Component.translatable(
+                    "displaymodeleditor.gui.versions_title",
+                    RebarArgument.of("modelName", modelName)
+                )
+            )
             .setViewer(player)
             .build()
             .open()
@@ -92,19 +123,34 @@ class DisplayModelVersionWindow(
     private inner class VersionButton(private val version: DisplayModelVersion) : AbstractBoundItem() {
         override fun getItemProvider(player: Player): ItemProvider =
             ItemStackBuilder.of(Material.PAPER)
-                .name(Component.text("$modelName version ${version.version}"))
+                .name(
+                    Component.translatable(
+                        "displaymodeleditor.gui.version",
+                        RebarArgument.of("modelName", modelName),
+                        RebarArgument.of("version", version.version)
+                    )
+                )
                 .clearLore()
                 .lore(
-                    "<arrow> <attr>Source:</attr> ${version.language.name}",
-                    "<arrow> <attr>File:</attr> ${version.fileName}",
-                    "<arrow> <insn>Left click</insn> to import this exact version"
+                    Component.translatable(
+                        "displaymodeleditor.lore.model.source",
+                        RebarArgument.of("source", ModeLore.option(version.language))
+                    ),
+                    Component.translatable(
+                        "displaymodeleditor.lore.model.file",
+                        RebarArgument.of("fileName", version.fileName)
+                    ),
+                    Component.translatable("displaymodeleditor.lore.model.import_exact")
                 )
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return
             if (version.modelName != modelName) {
                 player.sendMessage(
-                    Component.text("Invalid version for model '$modelName'.", NamedTextColor.RED)
+                    Component.translatable(
+                        "displaymodeleditor.gui.invalid_version",
+                        RebarArgument.of("modelName", modelName)
+                    ).color(NamedTextColor.RED)
                 )
                 return
             }

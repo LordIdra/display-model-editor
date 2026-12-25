@@ -14,10 +14,16 @@ import xyz.xenondevs.invui.item.ItemProvider
 import xyz.xenondevs.invui.window.Window
 
 class ColorPickerWindow(
-    private val title: String,
+    private val title: Component,
     private val onNone: ((Player) -> Unit)? = null,
     private val onSelect: (Player, DyeColor) -> Unit
 ) {
+    constructor(
+        title: String,
+        onNone: ((Player) -> Unit)? = null,
+        onSelect: (Player, DyeColor) -> Unit
+    ) : this(Component.text(title), onNone, onSelect)
+
     fun open(player: Player) {
         val structure = if (onNone == null) {
             arrayOf(
@@ -37,7 +43,7 @@ class ColorPickerWindow(
         if (onNone != null) builder.addIngredient('0', NoneButton())
         Window.builder()
             .setUpperGui(builder.build())
-            .setTitle(Component.text(title))
+            .setTitle(title)
             .setViewer(player)
             .build()
             .open()
@@ -46,7 +52,7 @@ class ColorPickerWindow(
     private inner class ColorButton(private val color: DyeColor) : AbstractBoundItem() {
         override fun getItemProvider(player: Player): ItemProvider =
             ItemStackBuilder.of(Material.valueOf("${color.name}_CONCRETE"))
-                .name(Component.text(ModeLore.label(color.name)))
+                .name(ModeLore.option(color))
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return

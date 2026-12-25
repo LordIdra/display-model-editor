@@ -30,7 +30,7 @@ class EditTextMenu(private val displayId: UUID) {
             .build()
         Window.builder()
             .setUpperGui(gui)
-            .setTitle(Component.text("Edit text display"))
+            .setTitle(Component.translatable("displaymodeleditor.gui.edit_text_display"))
             .setViewer(player)
             .build()
             .open()
@@ -41,7 +41,7 @@ class EditTextMenu(private val displayId: UUID) {
     private inner class EditTextButton : AbstractBoundItem() {
         override fun getItemProvider(player: Player): ItemProvider =
             ItemStackBuilder.of(Material.NAME_TAG)
-                .name(Component.text("Edit text"))
+                .name(Component.translatable("displaymodeleditor.gui.edit_text"))
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT || textDisplay() == null) return
@@ -53,14 +53,14 @@ class EditTextMenu(private val displayId: UUID) {
         override fun getItemProvider(player: Player): ItemProvider {
             val display = textDisplay()
             val builder = ItemStackBuilder.of(if (display == null) Material.BARRIER else Material.OAK_SIGN)
-                .name(Component.text("Alignment"))
+                .name(Component.translatable("displaymodeleditor.gui.alignment"))
             if (display != null) {
                 builder.clearLore().lore(
-                    ModeLore.of(
+                    ModeLore.ofComponents(
                         "displaymodeleditor.lore.alignment.description",
                         listOf("displaymodeleditor.lore.alignment.cycle"),
-                        TextDisplay.TextAlignment.entries.map { ModeLore.label(it.name) },
-                        ModeLore.label(display.alignment.name)
+                        TextDisplay.TextAlignment.entries.map { ModeLore.option(it) },
+                        ModeLore.option(display.alignment)
                     )
                 )
             }
@@ -73,7 +73,7 @@ class EditTextMenu(private val displayId: UUID) {
             val alignments = TextDisplay.TextAlignment.entries
             val alignment = alignments[(display.alignment.ordinal + 1) % alignments.size]
             display.setAlignment(alignment)
-            player.sendHumanizedActionBar(alignment.name)
+            player.sendHumanizedActionBar(ModeLore.option(alignment))
             notifyWindows()
         }
     }
@@ -82,14 +82,14 @@ class EditTextMenu(private val displayId: UUID) {
         override fun getItemProvider(player: Player): ItemProvider {
             val display = textDisplay()
             val builder = ItemStackBuilder.of(if (display == null) Material.BARRIER else Material.ITEM_FRAME)
-                .name(Component.text("Billboard"))
+                .name(Component.translatable("displaymodeleditor.gui.billboard"))
             if (display != null) {
                 builder.clearLore().lore(
-                    ModeLore.of(
+                    ModeLore.ofComponents(
                         "displaymodeleditor.lore.billboard.description",
                         listOf("displaymodeleditor.lore.billboard.cycle"),
-                        Display.Billboard.entries.map { ModeLore.label(it.name) },
-                        ModeLore.label(display.billboard.name)
+                        Display.Billboard.entries.map { ModeLore.option(it) },
+                        ModeLore.option(display.billboard)
                     )
                 )
             }
@@ -100,7 +100,7 @@ class EditTextMenu(private val displayId: UUID) {
             if (clickType != ClickType.LEFT) return
             val display = textDisplay() ?: return
             val billboard = display.cycleBillboard()
-            player.sendHumanizedActionBar(billboard.name)
+            player.sendHumanizedActionBar(ModeLore.option(billboard))
             notifyWindows()
         }
     }
@@ -109,13 +109,14 @@ class EditTextMenu(private val displayId: UUID) {
         override fun getItemProvider(player: Player): ItemProvider {
             val display = textDisplay()
             val builder = ItemStackBuilder.of(if (display == null) Material.BARRIER else Material.PAINTING)
-                .name(Component.text("Background color"))
+                .name(Component.translatable("displaymodeleditor.gui.background_color"))
             if (display != null) {
                 val current = display.backgroundColor?.let { color ->
-                    DyeColor.getByColor(color)?.let { ModeLore.label(it.name) } ?: "Custom"
-                } ?: "None"
+                    DyeColor.getByColor(color)?.let { ModeLore.option(it) }
+                        ?: ModeLore.option("CUSTOM")
+                } ?: ModeLore.option("NONE")
                 builder.clearLore().lore(
-                    ModeLore.of(
+                    ModeLore.ofComponents(
                         "displaymodeleditor.lore.background.description",
                         listOf(
                             "displaymodeleditor.lore.background.pick",

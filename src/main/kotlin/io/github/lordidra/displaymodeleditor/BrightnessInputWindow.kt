@@ -13,7 +13,7 @@ class BrightnessInputWindow(private val displayId: UUID) {
         val initialBrightness = display.brightness?.blockLight?.toString().orEmpty()
         AnvilInputWindow(
             initialText = initialBrightness,
-            title = "Brightness",
+            title = Component.translatable("displaymodeleditor.gui.brightness"),
             validator = { value -> value.toIntOrNull()?.let { it in 0..15 } == true },
             confirmMaterial = Material.RED_CONCRETE,
             invalidMessage = Component.translatable("displaymodeleditor.gui.brightness_invalid"),

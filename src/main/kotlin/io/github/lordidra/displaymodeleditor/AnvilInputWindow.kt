@@ -15,13 +15,31 @@ import xyz.xenondevs.invui.window.AnvilWindow
 
 class AnvilInputWindow(
     private val initialText: String,
-    private val title: String,
+    private val title: Component,
     private val validator: (String) -> Boolean = { true },
     private val onCancel: (Player) -> Unit = {},
     private val confirmMaterial: Material = Material.LIME_CONCRETE,
     private val invalidMessage: Component? = null,
     private val onConfirm: (Player, String) -> Unit
 ) {
+    constructor(
+        initialText: String,
+        title: String,
+        validator: (String) -> Boolean = { true },
+        onCancel: (Player) -> Unit = {},
+        confirmMaterial: Material = Material.LIME_CONCRETE,
+        invalidMessage: Component? = null,
+        onConfirm: (Player, String) -> Unit
+    ) : this(
+        initialText,
+        Component.text(title),
+        validator,
+        onCancel,
+        confirmMaterial,
+        invalidMessage,
+        onConfirm
+    )
+
     fun open(player: Player) {
         var value = initialText
         var confirmed = false
@@ -51,7 +69,7 @@ class AnvilInputWindow(
             .build()
         AnvilWindow.builder()
             .setUpperGui(gui)
-            .setTitle(Component.text(title))
+            .setTitle(title)
             .setViewer(player)
             .setTextFieldAlwaysEnabled(true)
             .setResultAlwaysValid(true)
