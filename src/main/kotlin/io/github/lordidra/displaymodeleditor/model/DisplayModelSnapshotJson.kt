@@ -2,7 +2,7 @@ package io.github.lordidra.displaymodeleditor.model
 
 import java.nio.charset.StandardCharsets
 
-/** Compact, deterministic JSON; decoders reject missing, unknown, or duplicate fields. */
+/** Compact, deterministic JSON; decoders reject unknown or duplicate fields and normalize legacy unlabelled keys. */
 public object DisplayModelSnapshotJson {
     public const val MAX_JSON_BYTES: Int = 262_144
 
@@ -31,7 +31,7 @@ public object DisplayModelSnapshotJson {
         root.requireFields("schemaVersion", "name", "displays")
         val displays = root.getValue("displays").asArray("displays").mapIndexed { index, value ->
             decodeDisplay(value.asObject("displays[$index]"), index)
-        }
+        }.let(::normalizeDisplays)
         return DisplayModelSnapshot(
             schemaVersion = root.getValue("schemaVersion").asInt("schemaVersion"),
             name = root.getValue("name").asString("name"),
@@ -119,7 +119,8 @@ public object DisplayModelSnapshotJson {
         require(length <= MAX_JSON_BYTES) { "Snapshot JSON is too large" }
     }
 
-    private fun decodeDisplay(obj: Map<String, Any?>, index: Int): DisplaySnapshot {
+    private fun decodeDisplay(input: Map<String, Any?>, index: Int): DisplaySnapshot {
+        val obj = input.withLegacyLabel(index)
         val path = "displays[$index]"
         val type = obj.getValue("type").asString("$path.type")
         val common = setOf("type", "holderKey", "label", "transformation", "billboard", "brightness", "glowColor")
@@ -169,6 +170,41 @@ public object DisplayModelSnapshotJson {
             }
             else -> throw IllegalArgumentException("Unknown display type at $path.type")
         }
+    }
+
+    private fun normalizeDisplays(displays: List<DisplaySnapshot>): List<DisplaySnapshot> {
+        val canonicalKeys = DisplayHolderNaming.canonicalKeys(displays.map { it.holderKey })
+        val normalized = displays.map { display ->
+            val holderKey = canonicalKeys.getValue(display.holderKey)
+            val unlabelled = display.label == null ||
+                (display.label == display.holderKey && DisplayHolderNaming.isLegacyUnlabelledKey(display.holderKey))
+            if (!unlabelled) {
+                display
+            } else {
+                require(DisplayHolderNaming.fallbackNumber(holderKey) != null) {
+                    "Unlabelled displays must have a canonical display_N key"
+                }
+                display.withIdentity(holderKey, null)
+            }
+        }
+        return normalized.sortedWith(
+            Comparator { first, second -> DisplayHolderNaming.KEY_ORDER.compare(first.holderKey, second.holderKey) }
+        )
+    }
+
+    private fun DisplaySnapshot.withIdentity(holderKey: String, label: String?): DisplaySnapshot = when (this) {
+        is ItemDisplaySnapshot -> copy(holderKey = holderKey, label = label)
+        is BlockDisplaySnapshot -> copy(holderKey = holderKey, label = label)
+        is TextDisplaySnapshot -> copy(holderKey = holderKey, label = label)
+    }
+
+    private fun Map<String, Any?>.withLegacyLabel(index: Int): Map<String, Any?> {
+        if (containsKey("label")) return this
+        val holderKey = getValue("holderKey").asString("displays[$index].holderKey")
+        require(DisplayHolderNaming.isLegacyUnlabelledKey(holderKey)) {
+            "Missing label at displays[$index].label"
+        }
+        return this + ("label" to null)
     }
 
     private fun Map<String, Any?>.common(path: String): CommonDisplay {

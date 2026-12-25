@@ -6,10 +6,7 @@ import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
 import org.bukkit.entity.Display
 import java.util.UUID
 
-private val LEGACY_UUID = Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
-
-fun isValidCustomLabel(label: String): Boolean =
-    DisplayHolderNaming.isValidLabel(label) && !LEGACY_UUID.matches(label)
+fun isValidCustomLabel(label: String): Boolean = DisplayHolderNaming.isValidLabel(label)
 
 fun Display.labelOwner(): DisplayModelCreatorBlock? {
     val position = persistentDataContainer.get(EntityHolderRebarBlock.blockKey) ?: return null
@@ -35,8 +32,8 @@ fun Display.setCustomLabel(label: String): Boolean {
     val sourceKey = ownedKey(entities) ?: return false
     if (sourceKey == label) return true
     if (!isValidCustomLabel(label) || entities[label] != null) return false
-    entities.remove(sourceKey)
     owner.addEntity(label, this)
+    entities.remove(sourceKey)
     return true
 }
 
@@ -47,8 +44,8 @@ fun Display.clearCustomLabel(): Boolean {
     if (DisplayHolderNaming.fallbackNumber(sourceKey) != null) return true
     val fallback = runCatching { DisplayHolderNaming.nextFallbackKey(entities.keys) }.getOrNull() ?: return false
     if (entities[fallback] != null) return false
-    entities.remove(sourceKey)
     owner.addEntity(fallback, this)
+    entities.remove(sourceKey)
     return true
 }
 

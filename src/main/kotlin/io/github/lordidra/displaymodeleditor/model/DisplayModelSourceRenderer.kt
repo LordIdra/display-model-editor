@@ -18,7 +18,7 @@ public interface DisplayModelSourceRenderer {
      * `val display_N = Builder()...build(origin)`. Each display uses ItemDisplayBuilder, BlockDisplayBuilder,
      * or TextDisplayBuilder, is persistent, and is registered as
      * `holder.addEntity(<exact holderKey>, display_N)`. Variable `display_N` uses the one-based canonical
-     * snapshot index, never a label. Transformations are raw Matrix4f calls in
+     * snapshot index, never a label. Transformations are direct `Transformation` values in
      * translation/leftRotation/scale/rightRotation order. All common and type-specific snapshot properties
      * are applied, including null resets. Render every float as `Float.toString()` plus `f`; escape every
      * value-derived string with [DisplayModelSourceStrings]. Fragments only add entities; replacement belongs

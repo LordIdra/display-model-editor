@@ -76,6 +76,14 @@ public data class TransformationSnapshot(
     val scale: Vector3Snapshot,
     val rightRotation: QuaternionSnapshot
 ) {
+    /** Creates a Bukkit transformation without matrix decomposition. */
+    public fun toTransformation(): Transformation = Transformation(
+        translation.toVector3f(),
+        leftRotation.toQuaternionf(),
+        scale.toVector3f(),
+        rightRotation.toQuaternionf()
+    )
+
     public fun toMatrix(): Matrix4f = Matrix4f()
         .translate(translation.toVector3f())
         .rotate(leftRotation.toQuaternionf())

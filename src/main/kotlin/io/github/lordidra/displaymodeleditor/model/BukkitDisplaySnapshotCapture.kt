@@ -19,6 +19,7 @@ public class BukkitDisplaySnapshotCapture : DisplaySnapshotCapture {
     public override fun capture(holder: DisplayModelCreatorBlock, modelName: String): DisplayModelSnapshot {
         DisplayModelNames.requireValid(modelName)
         val held = holder.heldEntities.toMap()
+        check(held.values.toSet().size == held.size) { "Duplicate held entity UUID" }
         val canonicalKeys = DisplayHolderNaming.canonicalKeys(held.keys)
         val origin = DisplayFactory.modelOrigin(holder)
         val resolved = held.map { (key, uuid) ->

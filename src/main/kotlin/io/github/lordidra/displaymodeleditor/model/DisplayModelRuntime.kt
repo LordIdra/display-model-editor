@@ -7,7 +7,7 @@ public interface DisplaySnapshotCapture {
      * Captures only `holder.heldEntities`, never a world scan or temporary displays. Resolve every mapped UUID
      * before building the result; an unloaded/missing entity, non-display, or unsupported display aborts with
      * IllegalStateException rather than being dropped. Custom keys are labels. Preserve valid display_N keys
-     * and canonicalize legacy display_* keys with [DisplayHolderNaming.canonicalKeys], then sort with
+     * and canonicalize legacy display_* and UUID keys with [DisplayHolderNaming.canonicalKeys], then sort with
      * [DisplayHolderNaming.KEY_ORDER]. Read the entity's Bukkit TRS components with
      * [TransformationSnapshot.fromTransformation], which normalizes quaternion norm and sign without changing
      * scale signs. Require [TransformationSnapshot.requireMatrixRoundTrip] against the entity matrix; never
@@ -20,7 +20,7 @@ public interface DisplaySnapshotCapture {
 
 public interface DisplayModelRuntimeImporter {
     /**
-     * Replaces the creator's current model using raw world.spawn, setTransformationMatrix(Matrix4f), property
+     * Replaces the creator's current model using raw world.spawn, setTransformation(Transformation), property
      * setters, and `holder.addEntity`; builders and generated-source execution are forbidden. The origin is
      * DisplayFactory.modelOrigin(holder), and every new display is persistent.
      *
