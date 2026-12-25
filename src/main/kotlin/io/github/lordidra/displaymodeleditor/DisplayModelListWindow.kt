@@ -109,13 +109,13 @@ class DisplayModelListWindow(
             val builder = ItemStackBuilder.of(if (latest == null) Material.BARRIER else Material.WRITABLE_BOOK)
                 .name(Component.text(entry.modelName))
             if (latest == null) {
-                return builder.lore(Component.text("No versions available", NamedTextColor.GRAY))
+                return builder.clearLore().lore("<arrow> No versions available")
             }
-            return builder.lore(
-                Component.text("Latest version: ${latest.version}"),
-                Component.text("Source: ${latest.language.name}"),
-                Component.text("Left-click: import latest", NamedTextColor.GRAY),
-                Component.text("Right-click: choose version", NamedTextColor.GRAY)
+            return builder.clearLore().lore(
+                "<arrow> <attr>Latest version:</attr> ${latest.version}",
+                "<arrow> <attr>Source:</attr> ${latest.language.name}",
+                "<arrow> <insn>Left click</insn> to import latest",
+                "<arrow> <insn>Right click</insn> to choose version"
             )
         }
 
