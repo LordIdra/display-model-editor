@@ -216,12 +216,15 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             (oldLocation.z - origin.z).toFloat() + oldTranslation.z
         )
         val transformation = display.transformation
-        display.teleport(origin)
-        display.transformation = Transformation(
-            translation,
-            transformation.leftRotation,
-            transformation.scale,
-            transformation.rightRotation
+        TransformationUpdates.writeTarget(
+            display,
+            origin,
+            Transformation(
+                translation,
+                transformation.leftRotation,
+                transformation.scale,
+                transformation.rightRotation
+            )
         )
     }
 
@@ -525,13 +528,13 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
     ): Float? {
         val settings = DisplayModelEditor.gridManager.settings(session.player)
         if (!settings.enabled) return rawFactor
-        val initialMagnitude = axisColumn(active.initialLinear, active.axis).length()
+        val initialMagnitude = axisRow(active.initialLinear, active.axis).length()
         if (!initialMagnitude.isFinite() || initialMagnitude <= 0.0f) return null
         val effectiveMagnitude = initialMagnitude * rawFactor
-        if (!effectiveMagnitude.isFinite()) return null
+        if (!effectiveMagnitude.isFinite() || effectiveMagnitude <= 0.0f) return rawFactor
         val snappedMagnitude = GridMath.snapScale(effectiveMagnitude, settings.size)
         val factor = snappedMagnitude / initialMagnitude
-        return factor.takeIf { it.isFinite() && it > 0.0f }
+        return factor.takeIf { it.isFinite() && it > 0.0f } ?: rawFactor
     }
 
     private fun applyGlobal(
@@ -542,7 +545,11 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
     ): Boolean {
         val rawFactor = exp(delta.toDouble() * SCALE_SPEED).toFloat()
         if (!rawFactor.isFinite() || rawFactor <= 0.0f) return false
-        val factor = globalFactor(session, active, rawFactor) ?: return false
+        val factor = if (delta == 0.0f) {
+            1.0f
+        } else {
+            globalFactor(session, active, rawFactor) ?: return false
+        }
         if (factor == active.appliedFactor) return true
         val scale = Vector3f(1.0f)
         setScaleComponent(scale, active.axis, factor)
@@ -636,26 +643,26 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         if (!factor.isFinite() || factor <= 0.0f) return scale
         val rawComponent = active.initialScale * factor
         val settings = DisplayModelEditor.gridManager.settings(session.player)
-        val snappedComponent = if (settings.enabled && rawComponent.isFinite()) {
+        val snappedComponent = if (delta != 0.0f && settings.enabled && rawComponent.isFinite() && rawComponent != 0.0f) {
             GridMath.snapScale(rawComponent, settings.size)
         } else {
             rawComponent
         }
-        val component = sanitizeScale(snappedComponent)
+        val component = sanitizeScale(if (snappedComponent == 0.0f) active.initialScale else snappedComponent)
         setScaleComponent(scale, active.axis, component)
         return scale
     }
 
-    private fun axisColumn(matrix: Matrix4f, axis: ScaleAxis): Vector3f {
-        val column = when (axis) {
+    private fun axisRow(matrix: Matrix4f, axis: ScaleAxis): Vector3f {
+        val row = when (axis) {
             ScaleAxis.X_POSITIVE, ScaleAxis.X_NEGATIVE -> 0
             ScaleAxis.Y_POSITIVE, ScaleAxis.Y_NEGATIVE -> 1
             ScaleAxis.Z_POSITIVE, ScaleAxis.Z_NEGATIVE -> 2
         }
         return Vector3f(
-            matrix.get(column, 0),
-            matrix.get(column, 1),
-            matrix.get(column, 2)
+            matrix.get(0, row),
+            matrix.get(1, row),
+            matrix.get(2, row)
         )
     }
 

@@ -106,7 +106,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
                 val initialScalar = rayPlaneScalar(ray, center, basis.forward, axisVector) ?: return
                 val gridFrame = when (mode) {
                     TranslationMode.GLOBAL -> GridMath.globalFrame(display.world)
-                    TranslationMode.LOCAL -> GridMath.localFrame(current.origin, matrix)
+                    TranslationMode.LOCAL -> GridMath.rawLocalFrame(current.origin, matrix)
                 }
                 current.active = ActiveTranslation(
                     hit.axis,
@@ -529,6 +529,11 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         val ray = cursorRay(eye)
         val basis = cameraBasis(eye)
         val scalar = rayPlaneScalar(ray, center, basis.forward, axisVector) ?: return
+        val gridFrame = if (active.mode == TranslationMode.LOCAL) {
+            GridMath.rawLocalFrame(session.origin, matrix)
+        } else {
+            active.gridFrame
+        }
         session.active = ActiveTranslation(
             active.axis,
             active.mode,
@@ -540,7 +545,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             basis.up,
             axisVector,
             scalar,
-            active.gridFrame,
+            gridFrame,
             active.gridSize
         )
         updateGrid(session, display)
