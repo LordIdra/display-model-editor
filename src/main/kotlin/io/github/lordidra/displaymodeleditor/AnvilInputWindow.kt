@@ -44,16 +44,18 @@ class AnvilInputWindow(
         var value = initialText
         var confirmed = false
         val resultButton = object : AbstractBoundItem() {
-            override fun getItemProvider(player: Player): ItemProvider =
-                ItemStackBuilder.of(confirmMaterial)
+            override fun getItemProvider(player: Player): ItemProvider {
+                val message = invalidMessage
+                if (!validator(value) && message != null) {
+                    return ItemStackBuilder.of(Material.RED_CONCRETE).name(message)
+                }
+                return ItemStackBuilder.of(confirmMaterial)
                     .name(Component.translatable("displaymodeleditor.gui.confirm"))
+            }
 
             override fun handleClick(clickType: ClickType, player: Player, click: Click) {
                 if (clickType != ClickType.LEFT) return
-                if (!validator(value)) {
-                    invalidMessage?.let(player::sendMessage)
-                    return
-                }
+                if (!validator(value)) return
                 confirmed = true
                 onConfirm(player, value)
             }
@@ -73,7 +75,10 @@ class AnvilInputWindow(
             .setViewer(player)
             .setTextFieldAlwaysEnabled(true)
             .setResultAlwaysValid(true)
-            .addRenameHandler { value = it }
+            .addRenameHandler {
+                value = it
+                gui.notifyWindows('R')
+            }
             .addCloseHandler { if (!confirmed) onCancel(player) }
             .build()
             .open()
