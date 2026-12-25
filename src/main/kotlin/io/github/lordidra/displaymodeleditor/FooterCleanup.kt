@@ -48,6 +48,7 @@ object FooterCleanup : Listener {
             is BrightnessTool -> BrightnessTool.lore()
             is GlowColorTool -> GlowColorTool.lore()
             is BillboardTool -> BillboardTool.lore()
+            is DeleteTool -> DeleteTool.lore()
             else -> {
                 val footerTexts = listOf(player.locale(), DisplayModelEditor.instance.defaultLanguage)
                     .map { locale ->

@@ -46,7 +46,7 @@ object DisplayOwnership {
     fun creator(holderKey: BlockPosition): DisplayModelCreatorBlock? =
         holder(holderKey) as? DisplayModelCreatorBlock
 
-    private fun holder(holderKey: BlockPosition) =
+    internal fun holder(holderKey: BlockPosition) =
         if (holderKey.isChunkLoaded) {
             BlockStorage.get(holderKey)?.takeUnless { it is PhantomBlock }
         } else null
