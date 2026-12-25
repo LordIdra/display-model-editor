@@ -18,6 +18,8 @@ class AnvilInputWindow(
     private val title: String,
     private val validator: (String) -> Boolean = { true },
     private val onCancel: (Player) -> Unit = {},
+    private val confirmMaterial: Material = Material.LIME_CONCRETE,
+    private val invalidMessage: Component? = null,
     private val onConfirm: (Player, String) -> Unit
 ) {
     fun open(player: Player) {
@@ -25,11 +27,15 @@ class AnvilInputWindow(
         var confirmed = false
         val resultButton = object : AbstractBoundItem() {
             override fun getItemProvider(player: Player): ItemProvider =
-                ItemStackBuilder.of(Material.LIME_CONCRETE)
-                    .name(Component.text("confirm"))
+                ItemStackBuilder.of(confirmMaterial)
+                    .name(Component.translatable("displaymodeleditor.gui.confirm"))
 
             override fun handleClick(clickType: ClickType, player: Player, click: Click) {
-                if (clickType != ClickType.LEFT || !validator(value)) return
+                if (clickType != ClickType.LEFT) return
+                if (!validator(value)) {
+                    invalidMessage?.let(player::sendMessage)
+                    return
+                }
                 confirmed = true
                 onConfirm(player, value)
             }
