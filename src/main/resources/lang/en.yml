@@ -25,6 +25,8 @@ item:
     name: "Glow Color"
   billboard:
     name: "Billboard"
+  delete:
+    name: "Delete"
 
 gui:
   change_material: "Change material"
@@ -104,6 +106,10 @@ lore:
     start: "<arrow> <insn>Right click</insn> an axis to start scaling"
     stop: "<arrow> <insn>Right click</insn> again to stop"
     cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
+  delete:
+    description: "<arrow> Delete the selected display"
+    right: "<arrow> <insn>Right click</insn> to delete"
+    left: "<arrow> <insn>Left click</insn> to clear the selection"
   rotate:
     description: "<arrow> Rotate displays around an axis"
     start: "<arrow> <insn>Right click</insn> an axis to start rotating"
@@ -187,6 +193,9 @@ action_bar:
   grid_enabled: "Grid enabled"
   grid_disabled: "Grid disabled"
   grid_size: "Grid size: %size%"
+  scale_size: "Size: %size% | Axis scale: %scale%"
+  delete_success: "Display deleted"
+  delete_failure: "Could not delete this display"
 
 guide:
   page:

@@ -99,7 +99,8 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
     }
 
     private fun updateOutlines() {
-        val trackedIds = selections.keys + outlines.keys + tunneledDisplays.keys + hoverStates.keys
+        val trackedIds = selections.keys + outlines.keys + tunneledDisplays.keys + hoverStates.keys +
+            persistentActionBarPlayerIds()
         for (playerId in trackedIds) {
             val player = Bukkit.getPlayer(playerId)
             if (player == null) {
@@ -108,6 +109,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
                 clearOutline(playerId)
                 hoverStates.remove(playerId)
                 clearExplicitActionBarMessage(playerId)
+                clearPersistentActionBarMessage(playerId)
                 continue
             }
             if (playerId !in selections) continue
@@ -139,6 +141,8 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
     private fun updateHoverLabel(player: Player, tool: DisplayEditTool?, display: Display?) {
         val previous = hoverStates[player.uniqueId]
         val explicitMessage = player.hasExplicitActionBarMessage()
+        val persistentMessage = if (explicitMessage) null else player.persistentActionBarComponent()
+        val actionBarOwned = explicitMessage || persistentMessage != null
         val validDisplay = display?.takeIf {
             it.world == player.world && DisplayRaycast.TEMPORARY_TAG !in it.scoreboardTags
         }
@@ -152,7 +156,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         } else {
             null
         }
-        if (previous != null && previous.label != null && !explicitMessage &&
+        if (previous != null && previous.label != null && !actionBarOwned &&
             (state == null || previous.targetId != state.targetId ||
                 previous.toolKey != state.toolKey || previous.worldId != state.worldId ||
                 previous.label != state.label)
@@ -160,19 +164,28 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
             player.sendActionBar(Component.empty())
         }
         val label = state?.label
-        if (state != null && label != null) {
+        if (persistentMessage != null) {
+            player.sendActionBar(persistentMessage)
+        } else if (state != null && label != null) {
             if (!explicitMessage) player.sendActionBar(Component.text(label))
-            hoverStates[player.uniqueId] = state
-        } else if (state == null) {
-            hoverStates.remove(player.uniqueId)
-        } else {
-            hoverStates[player.uniqueId] = state
         }
+        if (state != null) {
+            hoverStates[player.uniqueId] = state
+        } else {
+            hoverStates.remove(player.uniqueId)
+        }
+    }
+
+    internal fun refreshHoverLabel(player: Player) {
+        val tool = editTool(player)
+        val display = if (tool == null) null else DisplayRaycast.raycast(player)?.display
+        updateHoverLabel(player, tool, display)
     }
 
     private fun clearHover(player: Player) {
         val state = hoverStates.remove(player.uniqueId) ?: return
-        if (state.label != null && !player.hasExplicitActionBarMessage()) {
+        val explicitMessage = player.hasExplicitActionBarMessage()
+        if (state.label != null && !explicitMessage && !player.hasPersistentActionBarMessage()) {
             player.sendActionBar(Component.empty())
         }
     }
@@ -368,6 +381,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
 
     @EventHandler
     fun onPlayerQuit(event: PlayerQuitEvent) {
+        event.player.clearPersistentActionBar()
         clearHover(event.player)
         clear(event.player)
         clearExplicitActionBarMessage(event.player.uniqueId)
@@ -375,6 +389,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
 
     @EventHandler
     fun onPlayerChangedWorld(event: PlayerChangedWorldEvent) {
+        event.player.clearPersistentActionBar()
         clearHover(event.player)
         clear(event.player)
     }
@@ -393,6 +408,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         selections.clear()
         outlines.keys.toList().forEach { clearOutline(it) }
         clearExplicitActionBarMessages()
+        clearPersistentActionBarMessages()
     }
 
     private data class HoverState(
