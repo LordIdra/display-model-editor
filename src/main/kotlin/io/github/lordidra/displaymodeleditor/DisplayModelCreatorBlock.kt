@@ -1,6 +1,13 @@
 package io.github.lordidra.displaymodeleditor
 
+import io.github.lordidra.displaymodeleditor.model.BukkitDisplayModelRuntimeImporter
+import io.github.lordidra.displaymodeleditor.model.BukkitDisplaySnapshotCapture
 import io.github.lordidra.displaymodeleditor.model.DisplayModelNames
+import io.github.lordidra.displaymodeleditor.model.DisplayModelRepository
+import io.github.lordidra.displaymodeleditor.model.DisplayModelRuntimeImporter
+import io.github.lordidra.displaymodeleditor.model.DisplayModelSourceRenderer
+import io.github.lordidra.displaymodeleditor.model.DisplayModelVersion
+import io.github.lordidra.displaymodeleditor.model.FileDisplayModelRepository
 import io.github.pylonmc.rebar.block.BlockStorage
 import io.github.pylonmc.rebar.block.RebarBlock
 import io.github.pylonmc.rebar.block.context.BlockBreakContext
@@ -15,6 +22,7 @@ import io.github.pylonmc.rebar.util.gui.GuiItems
 import io.github.pylonmc.rebar.util.position.position
 import io.github.pylonmc.rebar.waila.WailaDisplay
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -37,6 +45,8 @@ import xyz.xenondevs.invui.item.ItemProvider
 class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHandler, EntityHolderRebarBlock, BlockBreakRebarBlockHandler {
     private var material: Material
     private var modelName: String? = null
+    private val repository: DisplayModelRepository = FileDisplayModelRepository()
+    private val importer: DisplayModelRuntimeImporter = BukkitDisplayModelRuntimeImporter()
     private val materialKey by lazy { Keys.key("material") }
     private val modelNameKey by lazy { Keys.key("model_name") }
 
@@ -79,12 +89,14 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
     override fun onPreBlockBreak(context: BlockBreakContext): Boolean = context is BlockBreakContext.Delete
 
     override fun createGui(): Gui = Gui.builder()
-        .setStructure("# # I M D N # # #")
+        .setStructure("# # I M D N S L #")
         .addIngredient('#', GuiItems.background())
         .addIngredient('I', InfoGuiButton())
         .addIngredient('M', MaterialGuiButton())
         .addIngredient('D', DeleteGuiButton())
         .addIngredient('N', NameGuiButton())
+        .addIngredient('S', SaveGuiButton())
+        .addIngredient('L', ImportGuiButton())
         .build()
 
     override fun onInteractedWith(event: PlayerInteractEvent, priority: EventPriority) {
@@ -119,6 +131,94 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
                 open(menuPlayer)
             }
         ).open(player)
+    }
+
+    private fun chooseSaveLanguage(player: Player) {
+        val name = modelName
+        if (name == null) {
+            player.sendMessage(Component.text("Set a model name before saving.", NamedTextColor.RED))
+            return
+        }
+        if (!DisplayModelNames.isValid(name)) {
+            player.sendMessage(
+                Component.text("Set a valid model name before saving.", NamedTextColor.RED)
+            )
+            return
+        }
+        DisplayModelSaveWindow(
+            modelName = name,
+            onSave = { menuPlayer, renderer -> saveModel(menuPlayer, name, renderer) },
+            onCancel = ::reopenCreator
+        ).open(player)
+    }
+
+    private fun saveModel(player: Player, name: String, renderer: DisplayModelSourceRenderer) {
+        val snapshot = try {
+            BukkitDisplaySnapshotCapture().capture(this, name)
+        } catch (failure: Exception) {
+            player.sendMessage(
+                Component.text("Could not capture '$name': ${failureReason(failure)}.", NamedTextColor.RED)
+            )
+            reopenCreator(player)
+            return
+        }
+        val version = try {
+            repository.save(snapshot, renderer)
+        } catch (failure: Exception) {
+            player.sendMessage(
+                Component.text("Could not save '$name': ${failureReason(failure)}.", NamedTextColor.RED)
+            )
+            reopenCreator(player)
+            return
+        }
+        player.sendMessage(
+            Component.text(
+                "Saved '$name' version ${version.version} as ${version.fileName}.",
+                NamedTextColor.GREEN
+            )
+        )
+        reopenCreator(player)
+    }
+
+    private fun importModel(player: Player) {
+        DisplayModelListWindow(
+            holder = this,
+            repository = repository,
+            importer = importer,
+            onImported = ::modelImported
+        ).open(player)
+    }
+
+    private fun modelImported(player: Player, version: DisplayModelVersion) {
+        val importedName = try {
+            repository.read(version).name
+        } catch (failure: Exception) {
+            player.sendMessage(
+                Component.text(
+                    "Imported '${version.modelName}' version ${version.version}, but could not read its snapshot name: ${failureReason(failure)}.",
+                    NamedTextColor.RED
+                )
+            )
+            clearEditorSessions(player)
+            reopenCreator(player)
+            return
+        }
+        setModelName(importedName)
+        clearEditorSessions(player)
+        reopenCreator(player)
+    }
+
+    private fun clearEditorSessions(player: Player) {
+        DisplayModelEditor.selectionManager.clear(player)
+        DisplayModelEditor.translationManager.onLeftClick(player)
+        DisplayModelEditor.scalingManager.onLeftClick(player)
+        DisplayModelEditor.rotationManager.onLeftClick(player)
+    }
+
+    private fun reopenCreator(player: Player) {
+        player.closeInventory()
+        refreshGui()
+        open(player)
     }
 
     private inner class InfoGuiButton : AbstractBoundItem() {
@@ -158,6 +258,26 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return
             editModelName(player)
+        }
+    }
+
+    private inner class SaveGuiButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider =
+            ItemStackBuilder.of(Material.EMERALD).name(Component.text("Save model"))
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) {
+            if (clickType != ClickType.LEFT) return
+            chooseSaveLanguage(player)
+        }
+    }
+
+    private inner class ImportGuiButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider =
+            ItemStackBuilder.of(Material.WRITABLE_BOOK).name(Component.text("Import model"))
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) {
+            if (clickType != ClickType.LEFT) return
+            importModel(player)
         }
     }
 
