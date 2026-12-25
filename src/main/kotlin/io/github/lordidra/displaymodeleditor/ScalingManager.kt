@@ -10,11 +10,15 @@ import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerRespawnEvent
+import org.bukkit.event.player.PlayerTeleportEvent
+import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.event.server.PluginDisableEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.java.JavaPlugin
@@ -82,6 +86,11 @@ private data class ScalingSession(
     val gridVisualizer = GridVisualizer(player)
     var hoveredAxis: ScaleAxis? = null
     var active: ActiveScaling? = null
+    var lastEye: Location? = null
+    var lastMatrix: Matrix4f? = null
+    var lastGridSettings: GridManager.Settings? = null
+    var rebasePending: Boolean = false
+    var rebaseTask: BukkitTask? = null
 }
 
 class ScalingManager(private val plugin: JavaPlugin) : Listener {
@@ -91,19 +100,20 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
     init {
         plugin.server.pluginManager.registerEvents(this, plugin)
         updateTask = plugin.server.scheduler.runTaskTimer(plugin, Runnable {
-            plugin.server.onlinePlayers.forEach(::updatePlayer)
+            plugin.server.onlinePlayers.forEach { player -> updatePlayer(player) }
         }, 0L, UPDATE_PERIOD_TICKS)
     }
 
     fun onRightClick(player: Player, occlusionDistance: Double? = null): Boolean {
+        val eye = player.eyeLocation
         val current = sessions[player.uniqueId]
         if (current?.active != null) {
             stopActive(current)
-            updatePlayer(player)
+            updatePlayer(player, eye)
             return true
         }
 
-        val ray = cursorRay(player.eyeLocation)
+        val ray = cursorRay(eye)
         if (current != null) {
             val hit = findScalingAxisHit(current, ray, occlusionDistance)
             if (hit != null) {
@@ -111,7 +121,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 val mode = scaleTool(player)?.currentMode() ?: TranslationMode.GLOBAL
                 val frame = computeFrame(display, mode)
                 val axisVector = frame.directions[hit.axis] ?: return true
-                val basis = cameraBasis(player.eyeLocation)
+                val basis = cameraBasis(eye)
                 val initialScalar = startingScalar(ray, frame.center, basis, axisVector) ?: return true
                 val transformation = display.transformation
                 val matrix = DisplayRaycast.transformationMatrix(display)
@@ -134,29 +144,34 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                     copyTransformation(transformation)
                 )
                 current.hoveredAxis = hit.axis
+                current.lastEye = null
+                current.lastMatrix = Matrix4f(matrix)
+                current.lastGridSettings = DisplayModelEditor.gridManager.settings(player)
+                current.rebaseTask?.cancel()
+                current.rebaseTask = null
+                current.rebasePending = false
                 updateAxes(current)
                 updateGridVisual(current)
-                updateOccluders(current)
+                updateOccluders(current, eye)
                 return true
             }
         }
 
         val displayHit = DisplayRaycast.raycastDisplays(
             player.world,
-            player.eyeLocation,
-            player.eyeLocation.direction,
+            eye,
+            eye.direction,
             REACH
         ) ?: return false
         if (occlusionDistance != null &&
-            displayHit.position.distanceSquared(player.eyeLocation.toVector()) >
-            occlusionDistance * occlusionDistance
+            displayHit.position.distanceSquared(eye.toVector()) > occlusionDistance * occlusionDistance
         ) return false
         val display = displayHit.display ?: return false
         if (current == null || current.targetId != display.uniqueId) {
             clear(player.uniqueId)
             createSession(player, display)
         }
-        updatePlayer(player)
+        updatePlayer(player, eye)
         return true
     }
 
@@ -164,7 +179,11 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         clear(player.uniqueId)
     }
 
-    private fun updatePlayer(player: Player) {
+    private fun updatePlayer(
+        player: Player,
+        eye: Location = player.eyeLocation,
+        forceRebase: Boolean = false
+    ) {
         if (scaleTool(player) == null) {
             clear(player.uniqueId)
             return
@@ -175,13 +194,35 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             return
         }
         if (session.active != null) {
-            scaleActive(player, player.eyeLocation)
+            if (session.rebasePending && !forceRebase) {
+                updateOccluders(session, eye)
+                return
+            }
+            if (forceRebase || session.rebasePending) {
+                session.rebasePending = false
+                val display = targetDisplay(session) ?: return
+                rebase(session, display, eye)
+            } else {
+                scaleActive(player, eye)
+            }
             return
         }
+        session.rebasePending = false
+        val display = targetDisplay(session) ?: return
+        val matrix = DisplayRaycast.transformationMatrix(display)
+        val gridSettings = DisplayModelEditor.gridManager.settings(player)
+        val matrixChanged = session.lastMatrix?.let { !matricesEqual(matrix, it) } ?: true
+        if (session.lastEye == eye && !matrixChanged && session.lastGridSettings == gridSettings) {
+            updateOccluders(session, eye)
+            return
+        }
+        session.lastEye = eye.clone()
+        session.lastMatrix = Matrix4f(matrix)
+        session.lastGridSettings = gridSettings
         session.gridVisualizer.clear()
-        session.hoveredAxis = findScalingAxisHit(session, cursorRay(player.eyeLocation))?.axis
+        session.hoveredAxis = findScalingAxisHit(session, cursorRay(eye))?.axis
         updateAxes(session)
-        updateOccluders(session)
+        updateOccluders(session, eye)
     }
 
     private fun createSession(player: Player, display: Display) {
@@ -245,11 +286,12 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         ScaleTool::class.java
     )
 
-    private fun currentFrame(session: ScalingSession, display: Display): GizmoFrame =
-        session.active?.frame ?: computeFrame(
-            display,
-            scaleTool(session.player)?.currentMode() ?: TranslationMode.GLOBAL
-        )
+    private fun currentFrame(session: ScalingSession, display: Display): GizmoFrame {
+        val mode = session.active?.frame?.mode
+            ?: scaleTool(session.player)?.currentMode()
+            ?: TranslationMode.GLOBAL
+        return computeFrame(display, mode)
+    }
 
     private fun computeFrame(display: Display, mode: TranslationMode): GizmoFrame {
         val transformation = display.transformation
@@ -395,7 +437,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         return (localSize * largestScale).toFloat()
     }
 
-    private fun updateOccluders(session: ScalingSession, eye: Location = session.player.eyeLocation) {
+    private fun updateOccluders(session: ScalingSession, eye: Location) {
         val axis = session.active?.axis ?: session.hoveredAxis
         if (axis == null) {
             restoreOccluders(session)
@@ -440,6 +482,9 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
     private fun clear(playerId: UUID) {
         val session = sessions.remove(playerId) ?: return
+        session.rebaseTask?.cancel()
+        session.rebaseTask = null
+        session.rebasePending = false
         restoreOccluders(session)
         session.gridVisualizer.clear()
         session.axes.values.forEach { display ->
@@ -448,7 +493,11 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
     }
 
     private fun stopActive(session: ScalingSession) {
+        session.rebaseTask?.cancel()
+        session.rebaseTask = null
+        session.rebasePending = false
         session.active = null
+        session.lastEye = null
         session.gridVisualizer.clear()
     }
 
@@ -496,7 +545,13 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         }
         val display = targetDisplay(session) ?: return
         val currentMatrix = DisplayRaycast.transformationMatrix(display)
-        if (!matricesEqual(currentMatrix, active.expectedMatrix)) {
+        val matrixChanged = !matricesEqual(currentMatrix, active.expectedMatrix)
+        val gridSettings = DisplayModelEditor.gridManager.settings(player)
+        if (!matrixChanged && session.lastGridSettings == gridSettings && session.lastEye == eye) {
+            updateOccluders(session, eye)
+            return
+        }
+        if (matrixChanged) {
             rebase(session, display, eye)
             return
         }
@@ -515,6 +570,8 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             rebase(session, display, eye)
             return
         }
+        session.lastEye = eye.clone()
+        session.lastGridSettings = gridSettings
         if (active.frame.mode == TranslationMode.GLOBAL) {
             if (!applyGlobal(session, display, active, delta)) {
                 rejectGlobal(session, display, active, eye)
@@ -523,6 +580,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         } else {
             scaleLocal(session, display, active, delta)
         }
+        session.lastMatrix = Matrix4f(active.expectedMatrix)
         updateAxes(session)
         updateGridVisual(session)
         updateOccluders(session, eye)
@@ -849,8 +907,32 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
     @EventHandler
     fun onMove(event: PlayerMoveEvent) {
+        if (event is PlayerTeleportEvent) return
         val eye = event.to.clone().add(0.0, event.player.eyeHeight, 0.0)
-        scaleActive(event.player, eye)
+        updatePlayer(event.player, eye)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onPlayerTeleport(event: PlayerTeleportEvent) {
+        requestRebase(event.player)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onToggleSneak(event: PlayerToggleSneakEvent) {
+        requestRebase(event.player)
+    }
+
+    private fun requestRebase(player: Player) {
+        val session = sessions[player.uniqueId] ?: return
+        if (session.active == null) return
+        session.rebasePending = true
+        session.rebaseTask?.cancel()
+        session.rebaseTask = plugin.server.scheduler.runTask(plugin, Runnable {
+            session.rebaseTask = null
+            if (sessions[player.uniqueId] !== session) return@Runnable
+            val eye = player.eyeLocation
+            updatePlayer(player, eye, forceRebase = true)
+        })
     }
 
     private fun rebase(session: ScalingSession, display: Display, eye: Location) {
@@ -863,12 +945,12 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             rejectGlobal(session, display, active, eye)
             return
         }
-        val frame = computeFrame(display, active.frame.mode)
-        val axisVector = frame.directions[active.axis]
+        val frame = active.frame
+        val axisVector = active.axisVector
         val basis = cameraBasis(eye)
         val ray = cursorRay(eye)
-        val scalar = axisVector?.let { startingScalar(ray, frame.center, basis, it) }
-        if (axisVector == null || scalar == null) {
+        val scalar = startingScalar(ray, frame.center, basis, axisVector)
+        if (scalar == null) {
             stopActive(session)
             session.hoveredAxis = null
             updateAxes(session)
@@ -891,6 +973,9 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             copyTransformation(transformation)
         )
         session.hoveredAxis = active.axis
+        session.lastEye = null
+        session.lastMatrix = Matrix4f(matrix)
+        session.lastGridSettings = DisplayModelEditor.gridManager.settings(session.player)
         updateAxes(session)
         updateGridVisual(session)
         updateOccluders(session, eye)
@@ -979,6 +1064,11 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
     @EventHandler
     fun onPlayerChangedWorld(event: PlayerChangedWorldEvent) {
+        clear(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onPlayerRespawn(event: PlayerRespawnEvent) {
         clear(event.player.uniqueId)
     }
 
