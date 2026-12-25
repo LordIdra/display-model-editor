@@ -4,6 +4,7 @@ import io.github.lordidra.displaymodeleditor.model.DisplayHolderNaming
 import io.github.pylonmc.rebar.block.BlockStorage
 import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
 import org.bukkit.entity.Display
+import org.bukkit.persistence.PersistentDataType
 import java.util.UUID
 
 fun isValidCustomLabel(label: String): Boolean = DisplayHolderNaming.isValidLabel(label)
@@ -14,20 +15,33 @@ fun Display.labelOwner(): DisplayModelCreatorBlock? {
 }
 
 fun Display.customLabel(): String? {
-    val entities = labelOwner()?.heldEntities ?: return null
-    return ownedKey(entities)?.takeIf(::isValidCustomLabel)
+    val owner = labelOwner()
+    if (owner != null) {
+        val entities = owner.heldEntities
+        return ownedKey(entities)?.takeIf(::isValidCustomLabel)
+    }
+    if (DisplayOwnership.classify(this) != DisplayOwnershipClass.EXTERNAL) return null
+    return persistentDataContainer.get(Keys.EXTERNAL_LABEL_KEY, PersistentDataType.STRING)
+        ?.takeIf(::isValidCustomLabel)
 }
 
 fun Display.canSetCustomLabel(label: String): Boolean {
     if (!isValidCustomLabel(label)) return false
-    val entities = labelOwner()?.heldEntities ?: return false
+    val owner = labelOwner()
+    if (owner == null) return DisplayOwnership.classify(this) == DisplayOwnershipClass.EXTERNAL
+    val entities = owner.heldEntities
     val sourceKey = ownedKey(entities) ?: return false
     return sourceKey == label || entities[label] == null
 }
 
 fun Display.setCustomLabel(label: String): Boolean {
     if (!canSetCustomLabel(label)) return false
-    val owner = labelOwner() ?: return false
+    val owner = labelOwner()
+    if (owner == null) {
+        if (DisplayOwnership.classify(this) != DisplayOwnershipClass.EXTERNAL) return false
+        persistentDataContainer.set(Keys.EXTERNAL_LABEL_KEY, PersistentDataType.STRING, label)
+        return true
+    }
     val entities = owner.heldEntities
     val sourceKey = ownedKey(entities) ?: return false
     if (sourceKey == label) return true
@@ -38,7 +52,12 @@ fun Display.setCustomLabel(label: String): Boolean {
 }
 
 fun Display.clearCustomLabel(): Boolean {
-    val owner = labelOwner() ?: return false
+    val owner = labelOwner()
+    if (owner == null) {
+        if (DisplayOwnership.classify(this) != DisplayOwnershipClass.EXTERNAL) return false
+        persistentDataContainer.remove(Keys.EXTERNAL_LABEL_KEY)
+        return true
+    }
     val entities = owner.heldEntities
     val sourceKey = ownedKey(entities) ?: return false
     if (DisplayHolderNaming.fallbackNumber(sourceKey) != null) return true
