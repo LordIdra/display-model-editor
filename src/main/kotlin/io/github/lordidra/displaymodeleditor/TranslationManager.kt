@@ -282,7 +282,8 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
                     AxisAngle4f(rotation),
                     Vector3f(thickness * 2.0f, length * 2.0f, thickness * 2.0f),
                     AxisAngle4f()
-                )
+                ),
+                interpolate = true
             )
             val brightness = when (axis) {
                 session.active?.axis -> ACTIVE_BRIGHTNESS
