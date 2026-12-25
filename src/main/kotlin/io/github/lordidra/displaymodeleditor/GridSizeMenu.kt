@@ -36,6 +36,7 @@ class GridSizeMenu {
         override fun handleClick(clickType: ClickType, player: Player, click: Click) {
             if (clickType != ClickType.LEFT) return
             DisplayModelEditor.gridManager.setSize(player, size)
+            DisplayModelEditor.gridManager.setEnabled(player, true)
             player.sendHumanizedActionBar("GRID_SIZE_$size")
             player.closeInventory()
         }
