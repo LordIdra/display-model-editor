@@ -44,10 +44,12 @@ class DisplayModelSaveWindow(
             .setTitle(Component.text("Save model: $modelName"))
             .setViewer(player)
             .addCloseHandler {
-                if (!handled && player.isOnline) {
+                if (!handled && player.isOnline && DisplayModelEditor.instance.isEnabled) {
                     DisplayModelEditor.instance.server.scheduler.runTask(
                         DisplayModelEditor.instance,
-                        Runnable { onCancel(player) }
+                        Runnable {
+                            if (player.isOnline && DisplayModelEditor.instance.isEnabled) onCancel(player)
+                        }
                     )
                 }
             }

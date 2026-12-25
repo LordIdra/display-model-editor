@@ -121,8 +121,12 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
             title = "Model name",
             validator = { value -> value.isEmpty() || DisplayModelNames.isValid(value) },
             onCancel = { menuPlayer ->
-                menuPlayer.closeInventory()
-                open(menuPlayer)
+                if (menuPlayer.isOnline && DisplayModelEditor.instance.isEnabled) {
+                    DisplayModelEditor.instance.server.scheduler.runTask(
+                        DisplayModelEditor.instance,
+                        Runnable { reopenCreator(menuPlayer) }
+                    )
+                }
             },
             onConfirm = { menuPlayer, value ->
                 setModelName(if (value.isEmpty()) null else value)
@@ -154,7 +158,9 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
 
     private fun saveModel(player: Player, name: String, renderer: DisplayModelSourceRenderer) {
         val snapshot = try {
-            BukkitDisplaySnapshotCapture().capture(this, name)
+            DisplayModelEditor.selectionManager.withTunnelingRestored {
+                BukkitDisplaySnapshotCapture().capture(this, name)
+            }
         } catch (failure: Exception) {
             player.sendMessage(
                 Component.text("Could not capture '$name': ${failureReason(failure)}.", NamedTextColor.RED)
@@ -216,6 +222,7 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
     }
 
     private fun reopenCreator(player: Player) {
+        if (!player.isOnline || !DisplayModelEditor.instance.isEnabled) return
         player.closeInventory()
         refreshGui()
         open(player)

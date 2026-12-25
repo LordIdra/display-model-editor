@@ -1,5 +1,6 @@
 package io.github.lordidra.displaymodeleditor
 
+import io.github.pylonmc.rebar.block.BlockStorage
 import io.github.pylonmc.rebar.item.RebarItem
 import io.github.pylonmc.rebar.item.interfaces.InteractRebarItemHandler
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
@@ -16,6 +17,15 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+
+internal fun PlayerInteractEvent.isCreatorBlockInteraction(): Boolean =
+    clickedBlock?.let { BlockStorage.getAs(DisplayModelCreatorBlock::class.java, it) != null } == true
+
+internal fun PlayerInteractEvent.creatorBlockOcclusionDistance(): Double? {
+    val block = clickedBlock ?: return null
+    if (!isCreatorBlockInteraction()) return null
+    return DisplayRaycast.blockHitDistance(player, block)
+}
 
 abstract class DisplayEditTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemHandler {
     override fun onInteract(event: PlayerInteractEvent, priority: EventPriority) {
