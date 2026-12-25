@@ -160,3 +160,11 @@ Add action bar messages when cycling a tool which send e.g. 'Horizontal', 'Item 
 
 Integrate labelling into the export/import functionality by using the addEntity methods with the labels.
 
+### Phase 9
+
+- Allow the tools to be used on display entities outside of the display model editor
+- Make rotation smooth rather than snapping to points when sneaking, and join the points together with lines to visualise this
+- Highlight the currently selected rotation point by making it brightness 15 and the others brightness 10
+- Add all the items to a 'display model editor (Admin Only)' with (admin only) in red, and then hide the items for non-admins. Youi can check the creative items section in Pylon for how this is done there, do basically the same here.
+- Do a comprehensive review of how the lore is written in Pylon and change the lore here to match as much as possible
+
