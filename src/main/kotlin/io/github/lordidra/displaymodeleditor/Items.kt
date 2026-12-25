@@ -53,6 +53,10 @@ object Items {
         Material.BOOK,
         Keys.key("billboard")
     ).clearLore().lore(BillboardTool.lore()).build()
+    val deleteTool = ItemStackBuilder.rebar(
+        DeleteTool.ITEM_MATERIAL,
+        Keys.key(DeleteTool.ITEM_KEY)
+    ).clearLore().lore(DeleteTool.lore()).build()
 
     fun initialize() {
         RebarItem.register<RebarItem>(displayModelCreator)
@@ -101,6 +105,10 @@ object Items {
             .hideFromGuide()
             .hideFromGuideUnlessAdmin()
         RebarItem.register<BillboardTool>(billboardTool)
+            .withGuidePage(EditorCategory.page)
+            .hideFromGuide()
+            .hideFromGuideUnlessAdmin()
+        RebarItem.register<DeleteTool>(deleteTool)
             .withGuidePage(EditorCategory.page)
             .hideFromGuide()
             .hideFromGuideUnlessAdmin()
