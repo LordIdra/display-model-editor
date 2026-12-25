@@ -33,6 +33,26 @@ object Items {
         Material.COMPASS,
         Keys.key("rotate")
     ).lore(RotateTool.lore()).build()
+    val gridTool = ItemStackBuilder.rebar(
+        GridTool.ITEM_MATERIAL,
+        Keys.key(GridTool.ITEM_KEY)
+    ).lore(GridTool.lore()).build()
+    val labelTool = ItemStackBuilder.rebar(
+        LabelTool.ITEM_MATERIAL,
+        Keys.key(LabelTool.ITEM_KEY)
+    ).lore(LabelTool.lore()).build()
+    val brightnessTool = ItemStackBuilder.rebar(
+        BrightnessTool.ITEM_MATERIAL,
+        Keys.key(BrightnessTool.ITEM_KEY)
+    ).lore(BrightnessTool.lore()).build()
+    val glowColorTool = ItemStackBuilder.rebar(
+        Material.LEATHER_CHESTPLATE,
+        Keys.key("glow_color")
+    ).lore(GlowColorTool.lore()).build()
+    val billboardTool = ItemStackBuilder.rebar(
+        Material.BOOK,
+        Keys.key("billboard")
+    ).lore(BillboardTool.lore()).build()
 
     fun initialize() {
         RebarItem.register<RebarItem>(displayModelCreator)
@@ -55,6 +75,21 @@ object Items {
             .withGuidePage(EditorCategory.page)
             .hideFromGuideUnlessAdmin()
         RebarItem.register<RotateTool>(rotateTool)
+            .withGuidePage(EditorCategory.page)
+            .hideFromGuideUnlessAdmin()
+        RebarItem.register<GridTool>(gridTool)
+            .withGuidePage(EditorCategory.page)
+            .hideFromGuideUnlessAdmin()
+        RebarItem.register<LabelTool>(labelTool)
+            .withGuidePage(EditorCategory.page)
+            .hideFromGuideUnlessAdmin()
+        RebarItem.register<BrightnessTool>(brightnessTool)
+            .withGuidePage(EditorCategory.page)
+            .hideFromGuideUnlessAdmin()
+        RebarItem.register<GlowColorTool>(glowColorTool)
+            .withGuidePage(EditorCategory.page)
+            .hideFromGuideUnlessAdmin()
+        RebarItem.register<BillboardTool>(billboardTool)
             .withGuidePage(EditorCategory.page)
             .hideFromGuideUnlessAdmin()
         CreateDisplayTool.initialize()
