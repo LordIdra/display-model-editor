@@ -345,12 +345,15 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             val item = session.axes[axis] ?: spawnAxis(session, axis)
             val endpoint = Vector3f(frame.center).add(Vector3f(direction).mul(frame.length))
             val translation = Vector3f(endpoint).sub(origin)
-            item.teleport(session.origin)
-            item.transformation = Transformation(
-                translation,
-                AxisAngle4f(),
-                Vector3f(frame.thickness * 2.0f),
-                AxisAngle4f()
+            TransformationUpdates.writeDisplay(
+                item,
+                session.origin,
+                Transformation(
+                    translation,
+                    AxisAngle4f(),
+                    Vector3f(frame.thickness * 2.0f),
+                    AxisAngle4f()
+                )
             )
             val brightness = when (axis) {
                 session.active?.axis -> ACTIVE_BRIGHTNESS

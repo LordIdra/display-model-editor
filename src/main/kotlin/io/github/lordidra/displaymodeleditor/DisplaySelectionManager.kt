@@ -247,23 +247,29 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         if (length == 0.0f || !length.isFinite()) return
 
         val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction.normalize())
-        itemDisplay.teleport(display.location)
-        itemDisplay.transformation = Transformation(
-            center,
-            AxisAngle4f(rotation),
-            Vector3f(thickness, length, thickness),
-            AxisAngle4f()
+        TransformationUpdates.writeDisplay(
+            itemDisplay,
+            display.location,
+            Transformation(
+                center,
+                AxisAngle4f(rotation),
+                Vector3f(thickness, length, thickness),
+                AxisAngle4f()
+            )
         )
     }
 
     private fun updateCorner(itemDisplay: ItemDisplay, display: Display, matrix: Matrix4f, corner: Vector3f, size: Float) {
         val center = Vector3f(corner).mulPosition(matrix)
-        itemDisplay.teleport(display.location)
-        itemDisplay.transformation = Transformation(
-            center,
-            AxisAngle4f(),
-            Vector3f(size, size, size),
-            AxisAngle4f()
+        TransformationUpdates.writeDisplay(
+            itemDisplay,
+            display.location,
+            Transformation(
+                center,
+                AxisAngle4f(),
+                Vector3f(size, size, size),
+                AxisAngle4f()
+            )
         )
     }
 

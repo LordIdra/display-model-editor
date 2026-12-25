@@ -268,12 +268,15 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             val midpoint = Vector3f(center).add(Vector3f(direction).mul(length * 0.5f))
             val translation = Vector3f(midpoint).sub(origin)
             val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction)
-            item.teleport(session.origin)
-            item.transformation = Transformation(
-                translation,
-                AxisAngle4f(rotation),
-                Vector3f(thickness * 2.0f, length * 2.0f, thickness * 2.0f),
-                AxisAngle4f()
+            TransformationUpdates.writeDisplay(
+                item,
+                session.origin,
+                Transformation(
+                    translation,
+                    AxisAngle4f(rotation),
+                    Vector3f(thickness * 2.0f, length * 2.0f, thickness * 2.0f),
+                    AxisAngle4f()
+                )
             )
             val brightness = when (axis) {
                 session.active?.axis -> ACTIVE_BRIGHTNESS
