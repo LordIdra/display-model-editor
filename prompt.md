@@ -168,3 +168,20 @@ Integrate labelling into the export/import functionality by using the addEntity 
 - Add all the items to a 'display model editor (Admin Only)' with (admin only) in red, and then hide the items for non-admins. Youi can check the creative items section in Pylon for how this is done there, do basically the same here.
 - Do a comprehensive review of how the lore is written in Pylon and change the lore here to match as much as possible
 
+
+### Phase 10
+
+- What does sneak right click actually do? Why is it needed alongside middle click?
+- Right clicking an axis while looking at the display model editor opens the display model editor
+- There is some weird issue where the displays jolt back and forth while I'm completely still. If I sneak, there is a really big jolting motion between where I was previously looking and where I'm looking now for instance
+- Grid just does not appear to work at all, nothing happens when I set a grid and use any tools
+- Change the scaling points to move with the scaled entity please
+- The rotation tool does smooth rotation by default
+- Make the smooth rotation lines like half the size please and light gray
+- change glow color to a different item please
+- remove glow color left click and just add a none option to the menu
+- Make brightness config change 'confirm' button to red concrete with error for invalid message
+- remove default value frmo brightness config
+- Change kotlin/java buttons to purple/pink respectively
+- a lot of lore is in purple italics for some reason, please make sure you're using translation for everything
+
