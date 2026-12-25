@@ -20,7 +20,12 @@ class GridTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemHandler {
 
         if (leftClick) {
             val enabled = DisplayModelEditor.gridManager.toggle(event.player)
-            event.player.sendHumanizedActionBar(if (enabled) "GRID_ENABLED" else "GRID_DISABLED")
+            event.player.sendHumanizedActionBar(
+                Component.translatable(
+                    if (enabled) "displaymodeleditor.action_bar.grid_enabled"
+                    else "displaymodeleditor.action_bar.grid_disabled"
+                )
+            )
         } else {
             GridSizeMenu().open(event.player)
         }
@@ -30,14 +35,12 @@ class GridTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemHandler {
         const val ITEM_KEY = "grid"
         val ITEM_MATERIAL = Material.GOLD_BLOCK
 
-        fun lore(): List<Component> = ModeLore.of(
+        fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.grid.description",
             listOf(
                 "displaymodeleditor.lore.grid.toggle",
                 "displaymodeleditor.lore.grid.size"
-            ),
-            emptyList(),
-            ""
+            )
         )
     }
 }

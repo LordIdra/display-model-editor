@@ -1049,7 +1049,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         if (!event.player.isSneaking) return
         event.isCancelled = true
         tool.toggleMode()
-        event.player.sendHumanizedActionBar(tool.currentMode().name)
+        event.player.sendHumanizedActionBar(ModeLore.option(tool.currentMode()))
     }
 
     @EventHandler

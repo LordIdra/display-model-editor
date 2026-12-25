@@ -60,7 +60,7 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
         displayType = types[(displayType.ordinal + direction).mod(types.size)]
         PlayerTranslationHandler.resetItem(stack)
         stack.lore(lore(displayType))
-        player?.sendHumanizedActionBar("${displayType.name}_DISPLAY")
+        player?.sendHumanizedActionBar(ModeLore.option("${displayType.name}_DISPLAY"))
     }
 
     private fun placementNormal(player: Player, hit: DisplayRaycast.Hit): Vector {
@@ -138,14 +138,14 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
             task = plugin.server.scheduler.runTaskTimer(plugin, Runnable { updateIndicators() }, 0L, 2L)
         }
 
-        fun lore(selected: DisplayType): List<Component> = ModeLore.of(
+        fun lore(selected: DisplayType): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.create.description",
             listOf(
                 "displaymodeleditor.lore.create.place",
                 "displaymodeleditor.lore.create.cycle"
             ),
-            DisplayType.entries.map { ModeLore.label(it.name) },
-            ModeLore.label(selected.name)
+            DisplayType.entries.map { ModeLore.option(it) },
+            ModeLore.option(selected)
         )
 
         private fun updateIndicators() {

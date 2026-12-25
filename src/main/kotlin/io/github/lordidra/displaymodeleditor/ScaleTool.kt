@@ -46,15 +46,15 @@ class ScaleTool(stack: ItemStack) : DisplayEditTool(stack) {
     companion object {
         private val MODE_KEY by lazy { Keys.key("scaling_mode") }
 
-        fun lore(mode: TranslationMode = TranslationMode.GLOBAL): List<Component> = ModeLore.of(
+        fun lore(mode: TranslationMode = TranslationMode.GLOBAL): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.scale.description",
             listOf(
                 "displaymodeleditor.lore.scale.start",
                 "displaymodeleditor.lore.scale.stop",
                 "displaymodeleditor.lore.scale.cycle"
             ),
-            TranslationMode.entries.map { ModeLore.label(it.name) },
-            ModeLore.label(mode.name)
+            TranslationMode.entries.map { ModeLore.option(it) },
+            ModeLore.option(mode)
         )
     }
 }
