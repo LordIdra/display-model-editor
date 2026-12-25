@@ -96,29 +96,29 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         }, 0L, UPDATE_PERIOD_TICKS)
     }
 
-    fun onRightClick(player: Player) {
+    fun onRightClick(player: Player, occlusionDistance: Double? = null): Boolean {
         val current = sessions[player.uniqueId]
         if (current?.active != null) {
             stopActive(current)
             updatePlayer(player)
-            return
+            return true
         }
 
         val ray = cursorRay(player.eyeLocation)
         if (current != null) {
-            val hit = findScalingAxisHit(current, ray)
+            val hit = findScalingAxisHit(current, ray, occlusionDistance)
             if (hit != null) {
-                val display = targetDisplay(current) ?: return
+                val display = targetDisplay(current) ?: return true
                 val mode = scaleTool(player)?.currentMode() ?: TranslationMode.GLOBAL
                 val frame = computeFrame(display, mode)
-                val axisVector = frame.directions[hit.axis] ?: return
+                val axisVector = frame.directions[hit.axis] ?: return true
                 val basis = cameraBasis(player.eyeLocation)
-                val initialScalar = startingScalar(ray, frame.center, basis, axisVector) ?: return
+                val initialScalar = startingScalar(ray, frame.center, basis, axisVector) ?: return true
                 val transformation = display.transformation
                 val matrix = DisplayRaycast.transformationMatrix(display)
                 if (mode == TranslationMode.GLOBAL &&
                     (!validMatrix(matrix) || !validScale(transformation.scale))
-                ) return
+                ) return true
                 current.active = ActiveScaling(
                     hit.axis,
                     frame,
@@ -138,21 +138,27 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 updateAxes(current)
                 updateGridVisual(current)
                 updateOccluders(current)
-                return
+                return true
             }
         }
 
-        val display = DisplayRaycast.raycastDisplays(
+        val displayHit = DisplayRaycast.raycastDisplays(
             player.world,
             player.eyeLocation,
             player.eyeLocation.direction,
             REACH
-        )?.display ?: return
+        ) ?: return false
+        if (occlusionDistance != null &&
+            displayHit.position.distanceSquared(player.eyeLocation.toVector()) >
+            occlusionDistance * occlusionDistance
+        ) return false
+        val display = displayHit.display ?: return false
         if (current == null || current.targetId != display.uniqueId) {
             clear(player.uniqueId)
             createSession(player, display)
         }
         updatePlayer(player)
+        return true
     }
 
     fun onLeftClick(player: Player) {
@@ -353,13 +359,19 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         )
     }
 
-    private fun findScalingAxisHit(session: ScalingSession, ray: ScalingCursorRay): ScalingAxisHit? {
+    private fun findScalingAxisHit(
+        session: ScalingSession,
+        ray: ScalingCursorRay,
+        occlusionDistance: Double? = null
+    ): ScalingAxisHit? {
         val display = targetDisplay(session) ?: return null
         val frame = currentFrame(session, display)
         return frame.directions.mapNotNull { (axis, direction) ->
             val endpoint = Vector3f(frame.center).add(Vector3f(direction).mul(frame.length))
             val rayScalar = Vector3f(endpoint).sub(ray.origin).dot(ray.direction)
-            if (rayScalar < 0.0f || rayScalar > REACH.toFloat()) return@mapNotNull null
+            if (rayScalar < 0.0f || rayScalar > REACH.toFloat() ||
+                (occlusionDistance != null && rayScalar.toDouble() > occlusionDistance)
+            ) return@mapNotNull null
             val rayPoint = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(rayScalar))
             val distanceSquared = endpoint.distanceSquared(rayPoint)
             val hitRadius = maxOf(AXIS_HIT_RADIUS, frame.thickness)

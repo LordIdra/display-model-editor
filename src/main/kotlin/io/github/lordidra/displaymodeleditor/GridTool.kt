@@ -15,6 +15,7 @@ class GridTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemHandler {
         if (priority != EventPriority.NORMAL || event.hand != EquipmentSlot.HAND) return
         val leftClick = event.action.isLeftClick
         if (!leftClick && !event.action.isRightClick) return
+        if (!leftClick && !event.player.isSneaking && event.isCreatorBlockInteraction()) return
         event.setUseItemInHand(Event.Result.DENY)
         event.setUseInteractedBlock(Event.Result.DENY)
 

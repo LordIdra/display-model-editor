@@ -94,7 +94,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         }, 0L, UPDATE_PERIOD_TICKS)
     }
 
-    fun onRightClick(player: Player) {
+    fun onRightClick(player: Player, occlusionDistance: Double? = null): Boolean {
         sessions[player.uniqueId]?.let { session ->
             if (!validSession(session)) clear(player.uniqueId)
         }
@@ -102,21 +102,21 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         if (current?.active != null) {
             stopActive(current)
             updatePlayer(player)
-            return
+            return true
         }
 
         val ray = cursorRay(player.eyeLocation)
         if (current != null) {
-            val hit = findRotationAxisHit(current, ray)
+            val hit = findRotationAxisHit(current, ray, occlusionDistance)
             if (hit != null) {
-                val display = targetDisplay(current) ?: return
+                val display = targetDisplay(current) ?: return true
                 val matrix = DisplayRaycast.transformationMatrix(display)
                 val mode = rotateTool(player)?.currentMode() ?: TranslationMode.GLOBAL
-                val axisVector = axisDirection(hit.axis, matrix, mode, hit.sign) ?: return
+                val axisVector = axisDirection(hit.axis, matrix, mode, hit.sign) ?: return true
                 val center = displayCenter(display, matrix)
                 val basis = rotationBasis(axisVector)
                 val referenceAngle = rotationReferenceAngle(hit.axis, axisVector, matrix, mode, basis)
-                val startAngle = rayRotationAngle(ray, center, axisVector, basis) ?: return
+                val startAngle = rayRotationAngle(ray, center, axisVector, basis) ?: return true
                 val absoluteStartAngle = startAngle.value - referenceAngle
                 current.active = ActiveRotation(
                     axis = hit.axis,
@@ -139,21 +139,27 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
                 updateAxes(current)
                 updatePoints(current)
                 updateOccluders(current)
-                return
+                return true
             }
         }
 
-        val display = DisplayRaycast.raycastDisplays(
+        val displayHit = DisplayRaycast.raycastDisplays(
             player.world,
             player.eyeLocation,
             player.eyeLocation.direction,
             REACH
-        )?.display ?: return
+        ) ?: return false
+        if (occlusionDistance != null &&
+            displayHit.position.distanceSquared(player.eyeLocation.toVector()) >
+            occlusionDistance * occlusionDistance
+        ) return false
+        val display = displayHit.display ?: return false
         if (current == null || current.targetId != display.uniqueId) {
             clear(player.uniqueId)
             createSession(player, display)
         }
         updatePlayer(player)
+        return true
     }
 
     fun onLeftClick(player: Player) {
@@ -414,7 +420,11 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         )
     }
 
-    private fun findRotationAxisHit(session: RotationSession, ray: RotationCursorRay): RotationAxisHit? {
+    private fun findRotationAxisHit(
+        session: RotationSession,
+        ray: RotationCursorRay,
+        occlusionDistance: Double? = null
+    ): RotationAxisHit? {
         val display = targetDisplay(session) ?: return null
         val matrix = DisplayRaycast.transformationMatrix(display)
         val center = displayCenter(display, matrix)
@@ -426,7 +436,9 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
             val clampedScalar = scalar.coerceIn(-length, length)
             val axisPoint = Vector3f(center).add(Vector3f(direction).mul(clampedScalar))
             val rayScalar = Vector3f(axisPoint).sub(ray.origin).dot(ray.direction)
-            if (rayScalar < 0.0f || rayScalar > REACH.toFloat()) return@mapNotNull null
+            if (rayScalar < 0.0f || rayScalar > REACH.toFloat() ||
+                (occlusionDistance != null && rayScalar.toDouble() > occlusionDistance)
+            ) return@mapNotNull null
             val rayPoint = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(rayScalar))
             val distanceSquared = axisPoint.distanceSquared(rayPoint)
             if (distanceSquared > AXIS_HIT_RADIUS * AXIS_HIT_RADIUS) return@mapNotNull null

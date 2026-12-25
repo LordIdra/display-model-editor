@@ -37,8 +37,8 @@ public class JavaDisplayModelSourceRenderer : DisplayModelSourceRenderer {
                             .append(").createBlockData());\n")
                     }
                     is TextDisplaySnapshot -> {
-                        append(variable).append(".setText(")
-                            .append(DisplayModelSourceStrings.java(display.text)).append(");\n")
+                        append(variable).append(".text(net.kyori.adventure.text.Component.text(")
+                            .append(DisplayModelSourceStrings.java(display.text)).append("));\n")
                         append(variable).append(".setAlignment(org.bukkit.entity.TextDisplay.TextAlignment.")
                             .append(display.alignment.name).append(");\n")
                         append(variable).append(".setBackgroundColor(")

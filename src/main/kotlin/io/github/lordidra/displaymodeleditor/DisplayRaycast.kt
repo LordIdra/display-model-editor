@@ -50,6 +50,19 @@ object DisplayRaycast {
     }
 
     @JvmStatic
+    @JvmOverloads
+    fun blockHitDistance(player: Player, block: Block, maxDistance: Double = 5.0): Double? {
+        val eye = player.eyeLocation
+        val direction = eye.direction
+        if (maxDistance < 0.0 || direction.lengthSquared() == 0.0) return null
+        val result = player.world.rayTraceBlocks(
+            eye, direction, maxDistance, FluidCollisionMode.NEVER, true
+        ) ?: return null
+        if (result.hitBlock != block) return null
+        return result.hitPosition.distance(eye.toVector())
+    }
+
+    @JvmStatic
     fun raycastDisplays(world: World, start: Location, direction: Vector, maxDistance: Double): Hit? {
         if (maxDistance < 0.0 || direction.lengthSquared() == 0.0) return null
 

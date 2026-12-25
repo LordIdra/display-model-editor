@@ -73,6 +73,31 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         clearOutline(player.uniqueId)
     }
 
+    fun <T> withTunnelingRestored(block: () -> T): T {
+        val previous = tunneledDisplays.mapValues { it.value.toMap() }
+        return try {
+            restoreAllTunneled()
+            block()
+        } finally {
+            previous.forEach { (playerId, displays) ->
+                val active = mutableMapOf<UUID, OriginalState>()
+                displays.forEach { (displayId, original) ->
+                    val display = Bukkit.getEntity(displayId) as? Display
+                    if (display != null && display.isValid) {
+                        original.applyTemporary(display)
+                        display.addScoreboardTag(DisplayRaycast.TUNNELING_TAG)
+                        active[displayId] = original
+                    }
+                }
+                if (active.isNotEmpty()) tunneledDisplays[playerId] = active
+            }
+        }
+    }
+
+    private fun restoreAllTunneled() {
+        tunneledDisplays.keys.toList().forEach(::restoreTunneled)
+    }
+
     private fun updateOutlines() {
         val trackedIds = selections.keys + outlines.keys + tunneledDisplays.keys + hoverStates.keys
         for (playerId in trackedIds) {
@@ -82,6 +107,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
                 selections.remove(playerId)
                 clearOutline(playerId)
                 hoverStates.remove(playerId)
+                clearExplicitActionBarMessage(playerId)
                 continue
             }
             if (playerId !in selections) continue
@@ -112,6 +138,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
 
     private fun updateHoverLabel(player: Player, tool: DisplayEditTool?, display: Display?) {
         val previous = hoverStates[player.uniqueId]
+        val explicitMessage = player.hasExplicitActionBarMessage()
         val validDisplay = display?.takeIf {
             it.world == player.world && DisplayRaycast.TEMPORARY_TAG !in it.scoreboardTags
         }
@@ -125,7 +152,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         } else {
             null
         }
-        if (previous != null && previous.label != null &&
+        if (previous != null && previous.label != null && !explicitMessage &&
             (state == null || previous.targetId != state.targetId ||
                 previous.toolKey != state.toolKey || previous.worldId != state.worldId ||
                 previous.label != state.label)
@@ -134,7 +161,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         }
         val label = state?.label
         if (state != null && label != null) {
-            player.sendActionBar(Component.text(label))
+            if (!explicitMessage) player.sendActionBar(Component.text(label))
             hoverStates[player.uniqueId] = state
         } else if (state == null) {
             hoverStates.remove(player.uniqueId)
@@ -145,7 +172,9 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
 
     private fun clearHover(player: Player) {
         val state = hoverStates.remove(player.uniqueId) ?: return
-        if (state.label != null) player.sendActionBar(Component.empty())
+        if (state.label != null && !player.hasExplicitActionBarMessage()) {
+            player.sendActionBar(Component.empty())
+        }
     }
 
     private fun updateOutline(
@@ -335,6 +364,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
     fun onPlayerQuit(event: PlayerQuitEvent) {
         clearHover(event.player)
         clear(event.player)
+        clearExplicitActionBarMessage(event.player.uniqueId)
     }
 
     @EventHandler
@@ -356,6 +386,7 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         hoverStates.clear()
         selections.clear()
         outlines.keys.toList().forEach { clearOutline(it) }
+        clearExplicitActionBarMessages()
     }
 
     private data class HoverState(
@@ -379,6 +410,18 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         data class Item(val itemStack: ItemStack) : OriginalState
         data class Block(val blockData: BlockData) : OriginalState
         data class Text(val text: Component) : OriginalState
+    }
+
+    private fun OriginalState.applyTemporary(display: Display) {
+        when (this) {
+            is OriginalState.Item -> (display as ItemDisplay).setItemStack(
+                ItemStack(stainedGlass(itemStack.type))
+            )
+            is OriginalState.Block -> (display as BlockDisplay).setBlock(
+                stainedGlass(blockData.material).createBlockData()
+            )
+            is OriginalState.Text -> (display as TextDisplay).text(Component.empty())
+        }
     }
 
     companion object {
