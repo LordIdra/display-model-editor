@@ -8,13 +8,18 @@ import io.github.pylonmc.rebar.block.interfaces.BlockBreakRebarBlockHandler
 import io.github.pylonmc.rebar.block.interfaces.EntityHolderRebarBlock
 import io.github.pylonmc.rebar.block.interfaces.GuiRebarBlock
 import io.github.pylonmc.rebar.block.interfaces.InteractRebarBlockHandler
+import io.github.pylonmc.rebar.i18n.RebarArgument
 import io.github.pylonmc.rebar.item.builder.ItemStackBuilder
 import io.github.pylonmc.rebar.util.gui.GuiItems
 import io.github.pylonmc.rebar.util.position.position
 import net.kyori.adventure.text.Component
+import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.block.Block
+import org.bukkit.entity.BlockDisplay
+import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
+import org.bukkit.entity.TextDisplay
 import org.bukkit.event.Event
 import org.bukkit.event.EventPriority
 import org.bukkit.event.inventory.ClickType
@@ -49,8 +54,9 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
     override fun onPreBlockBreak(context: BlockBreakContext): Boolean = context is BlockBreakContext.Delete
 
     override fun createGui(): Gui = Gui.builder()
-        .setStructure("# # # M D # # # #")
+        .setStructure("# # I M D # # # #")
         .addIngredient('#', GuiItems.background())
+        .addIngredient('I', InfoGuiButton())
         .addIngredient('M', MaterialGuiButton())
         .addIngredient('D', DeleteGuiButton())
         .build()
@@ -69,6 +75,26 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
         refreshGui()
         player.closeInventory()
         open(player)
+    }
+
+    private inner class InfoGuiButton : AbstractBoundItem() {
+        override fun getItemProvider(player: Player): ItemProvider {
+            val entities = heldEntities.values.mapNotNull { Bukkit.getEntity(it) }
+            return ItemStackBuilder.of(Material.BOOK)
+                .name(Component.translatable("displaymodeleditor.gui.info"))
+                .lore(
+                    loreLine("item", entities.count { it is ItemDisplay }),
+                    loreLine("block", entities.count { it is BlockDisplay }),
+                    loreLine("text", entities.count { it is TextDisplay })
+                )
+        }
+
+        override fun handleClick(clickType: ClickType, player: Player, click: Click) = Unit
+
+        private fun loreLine(type: String, count: Int): Component = Component.translatable(
+            "displaymodeleditor.lore.info.$type",
+            RebarArgument.of("count", count)
+        )
     }
 
     private inner class MaterialGuiButton : AbstractBoundItem() {
