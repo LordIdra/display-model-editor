@@ -28,11 +28,17 @@ class ScaleTool(stack: ItemStack) : DisplayEditTool(stack) {
             return
         }
         if (!event.action.isRightClick) return
+        val previousItemResult = event.useItemInHand()
+        val previousBlockResult = event.useInteractedBlock()
         event.setUseItemInHand(Event.Result.DENY)
         event.setUseInteractedBlock(Event.Result.DENY)
-        DisplayModelEditor.scalingManager.onRightClick(
-            event.player, event.creatorBlockOcclusionDistance()
+        val handled = DisplayModelEditor.scalingManager.onRightClick(
+            event.player, event.creatorBlockOcclusionDistance(), event.isCreatorBlockInteraction()
         )
+        if (!handled && !event.player.isSneaking && event.isCreatorBlockInteraction()) {
+            event.setUseItemInHand(previousItemResult)
+            event.setUseInteractedBlock(previousBlockResult)
+        }
     }
 
     fun currentMode(): TranslationMode = mode

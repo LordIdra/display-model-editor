@@ -10,6 +10,7 @@ import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
@@ -97,7 +98,11 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         }, 0L, UPDATE_PERIOD_TICKS)
     }
 
-    fun onRightClick(player: Player, occlusionDistance: Double? = null): Boolean {
+    fun onRightClick(
+        player: Player,
+        occlusionDistance: Double? = null,
+        creatorBlockInteraction: Boolean = occlusionDistance != null
+    ): Boolean {
         val eye = player.eyeLocation.clone()
         val sneaking = player.isSneaking
         sessions[player.uniqueId]?.let { session ->
@@ -152,17 +157,19 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
             }
         }
 
+        val suppressCreatorClick = current != null && creatorBlockInteraction &&
+            findRotationAxisHit(current, ray) != null
         val displayHit = DisplayRaycast.raycastDisplays(
             eye.world,
             eye,
             eye.direction,
             REACH
-        ) ?: return false
+        ) ?: return suppressCreatorClick
         if (occlusionDistance != null &&
             displayHit.position.distanceSquared(eye.toVector()) >
             occlusionDistance * occlusionDistance
-        ) return false
-        val display = displayHit.display ?: return false
+        ) return suppressCreatorClick
+        val display = displayHit.display ?: return suppressCreatorClick
         if (current == null || current.targetId != display.uniqueId) {
             clear(player.uniqueId)
             createSession(player, display)
@@ -807,7 +814,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         )
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onToggleSneak(event: PlayerToggleSneakEvent) {
         val session = sessions[event.player.uniqueId] ?: return
         if (session.active != null) session.rebasePending = true
@@ -844,7 +851,7 @@ class RotationManager(private val plugin: JavaPlugin) : Listener {
         clear(event.player.uniqueId)
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onPlayerTeleport(event: PlayerTeleportEvent) {
         clear(event.player.uniqueId)
     }
