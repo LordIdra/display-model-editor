@@ -200,3 +200,16 @@ Integrate labelling into the export/import functionality by using the addEntity 
 - The scale tool should show the current size in action bar
 - The scale tool (in local mode) shows completely the wrong grid points; they are in a 3d grid packed in the centre
 
+### Phase 12
+
+- selecting material for a display and then opening the rebar guide opens the guide to the search materials page
+- please add a 'clear' option to grid, make the options display in light gray concrete, and make the selected grid size appear as lime concrete
+- please format the block numbers using unitformat blocks
+- the crosses are centered on a corner of the display not the center, for block displays
+- The scaling tool is just utterly broken. If I try to scale more than a tiny bit then there is some diminishing returns mechanism which stops it from scaling pretty much at all. The crosses are completely in the wrong place, in a plane rather than in a line on the axis as with translation. 
+- please make the unselected rotation points a bit darker
+- please make the rotation points at 0, 45, 90, 135, etc degrees a bit larger
+- When a display is rotated, the highlight rotation is completely incorrect in basically every case. The edges and corner have the right position, but wrong rotation. The corners always seem to be aligned to the cardinal directions
+- please add little arrows (cyan if selected, darkish gray if unselected) to options in lore that can be cycled between, eg > Item <
+- create display tool does not conform to snapping to grid
+
