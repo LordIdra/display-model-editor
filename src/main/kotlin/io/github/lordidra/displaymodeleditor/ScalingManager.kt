@@ -57,15 +57,17 @@ private const val HANDLE_DISTANCE = 0.8f
 private data class GizmoFrame(
     val mode: TranslationMode,
     val center: Vector3f,
-    val length: Float,
+    val lengths: Map<ScaleAxis, Float>,
     val thickness: Float,
     val directions: Map<ScaleAxis, Vector3f>
 ) {
-    fun handle(axis: ScaleAxis): Vector3f? = directions[axis]?.let { direction ->
-        Vector3f(center).add(Vector3f(direction).mul(length * HANDLE_DISTANCE))
+    fun handle(axis: ScaleAxis): Vector3f? {
+        val direction = directions[axis] ?: return null
+        val length = lengths[axis] ?: return null
+        return Vector3f(center).add(Vector3f(direction).mul(length * HANDLE_DISTANCE))
     }
 
-    fun handleOffset(axis: ScaleAxis): Float? = directions[axis]?.let { length * HANDLE_DISTANCE }
+    fun handleOffset(axis: ScaleAxis): Float? = lengths[axis]?.let { it * HANDLE_DISTANCE }
 }
 
 private data class ActiveScaling(
@@ -135,7 +137,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 val frame = computeFrame(display, mode)
                 val axisVector = frame.directions[hit.axis] ?: return true
                 val basis = cameraBasis(eye)
-                val initialScalar = startingScalar(ray, frame.center, basis, axisVector)
+                val initialScalar = startingScalar(ray, frame.center, basis, axisVector) ?: return true
                 val initialHandle = frame.handleOffset(hit.axis) ?: return true
                 val transformation = display.transformation
                 val matrix = DisplayRaycast.transformationMatrix(display)
@@ -325,10 +327,17 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         val directions = ScaleAxis.entries.mapNotNull { axis ->
             axisDirection(axis, transformation, mode)?.let { axis to it }
         }.toMap()
+        val lengths = ScaleAxis.entries.associate { axis ->
+            val size = when (mode) {
+                TranslationMode.GLOBAL -> globalHandleSize(matrix, bounds, axis)
+                TranslationMode.LOCAL -> localHandleSize(bounds, transformation.scale, axis)
+            }
+            axis to axisLength(size)
+        }
         return GizmoFrame(
             mode,
             displayCenter(display, matrix),
-            axisLength(matrix, bounds),
+            lengths,
             axisThickness(matrix, bounds),
             directions
         )
@@ -454,21 +463,33 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             .toFloat()
     }
 
+    private fun rawAxisLength(size: Float): Float {
+        if (!size.isFinite() || size < 0.0f) return Float.NaN
+        return (0.5 * ln(1.0 + size * 4.0)).toFloat()
+    }
+
     private fun axisThickness(matrix: Matrix4f, bounds: BoundingBox): Float {
         val size = displaySize(matrix, bounds)
         return (0.04 * ln(1.0 + size * 10.0)).coerceIn(0.02, 0.08).toFloat()
     }
 
+    private fun boundsSize(bounds: BoundingBox): Float = maxOf(
+        bounds.max.x - bounds.min.x,
+        bounds.max.y - bounds.min.y,
+        bounds.max.z - bounds.min.z
+    ).toFloat()
+
     private fun displaySize(matrix: Matrix4f, bounds: BoundingBox): Float {
         val scale = matrix.getScale(Vector3f())
-        val localSize = maxOf(
-            bounds.max.x - bounds.min.x,
-            bounds.max.y - bounds.min.y,
-            bounds.max.z - bounds.min.z
-        )
         val largestScale = maxOf(abs(scale.x), abs(scale.y), abs(scale.z))
-        return (localSize * largestScale).toFloat()
+        return boundsSize(bounds) * largestScale
     }
+
+    private fun globalHandleSize(matrix: Matrix4f, bounds: BoundingBox, axis: ScaleAxis): Float =
+        boundsSize(bounds) * axisRow(matrix, axis).length()
+
+    private fun localHandleSize(bounds: BoundingBox, scale: Vector3f, axis: ScaleAxis): Float =
+        boundsSize(bounds) * abs(scaleComponent(scale, axis))
 
     private fun updateOccluders(session: ScalingSession, eye: Location) {
         val axis = session.active?.axis ?: session.hoveredAxis
@@ -650,8 +671,17 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             return
         }
         val ray = cursorRay(eye)
-        val cursorScalar = activeCursorScalar(active, ray)
+        val cursorScalar = activeCursorScalar(active, ray) ?: run {
+            rebase(session, display, eye)
+            return
+        }
         val delta = cursorScalar - active.initialScalar
+        if (abs(delta) <= CURSOR_EPSILON) {
+            session.lastEye = eye.clone()
+            session.lastGridSettings = gridSettings
+            updateOccluders(session, eye)
+            return
+        }
         val targetHandle = active.initialHandle + delta
         val factor = scaleFactor(display, active, targetHandle, delta)
         session.lastEye = eye.clone()
@@ -699,7 +729,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
         val candidate = globalCandidate(session, active, factor)
         if (candidate != null && writeGlobalCandidate(session, display, active, candidate)) return true
-        if (factor != rawFactor) {
+        if (!DisplayModelEditor.gridManager.isEnabled(session.player) && factor != rawFactor) {
             val rawCandidate = globalCandidate(session, active, rawFactor)
             if (rawCandidate != null && writeGlobalCandidate(session, display, active, rawCandidate)) {
                 return true
@@ -709,7 +739,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         if (clampedCandidate != null && writeGlobalCandidate(session, display, active, clampedCandidate)) {
             return true
         }
-        if (factor != rawFactor) {
+        if (!DisplayModelEditor.gridManager.isEnabled(session.player) && factor != rawFactor) {
             val clampedRawCandidate = clampedGlobalCandidate(session, active, rawFactor)
             if (clampedRawCandidate != null &&
                 writeGlobalCandidate(session, display, active, clampedRawCandidate)
@@ -1017,14 +1047,14 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         val axisVector = frame.directions[active.axis]
         val basis = cameraBasis(eye)
         val ray = cursorRay(eye)
-        if (axisVector == null) {
+        val scalar = axisVector?.let { startingScalar(ray, frame.center, basis, it) }
+        if (axisVector == null || scalar == null) {
             stopActive(session)
             session.hoveredAxis = null
             updateAxes(session)
             updateOccluders(session, eye)
             return
         }
-        val scalar = startingScalar(ray, frame.center, basis, axisVector)
         val initialHandle = frame.handleOffset(active.axis) ?: run {
             stopActive(session)
             session.hoveredAxis = null
@@ -1074,20 +1104,19 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         }
     }
 
-    private fun activeCursorScalar(active: ActiveScaling, ray: ScalingCursorRay): Float {
-        val intersection = if (abs(active.axisVector.dot(active.planeNormal)) > PLANE_AXIS_PARALLEL) {
-            null
-        } else {
-            rayPlaneScalar(ray, active.frame.center, active.planeNormal, active.axisVector)
+    private fun activeCursorScalar(active: ActiveScaling, ray: ScalingCursorRay): Float? {
+        if (abs(active.axisVector.dot(active.planeNormal)) > PLANE_AXIS_PARALLEL) {
+            return fallbackScalar(active, ray)
         }
-        val fallback = fallbackScalar(active, ray)
-        val delta = intersection?.let { it - active.initialScalar } ?: fallback
-        val boundedDelta = if (delta.isFinite()) {
-            delta.coerceIn(-MAX_CURSOR_DELTA, MAX_CURSOR_DELTA)
-        } else {
-            fallback
-        }
-        return active.initialScalar + boundedDelta
+        val intersection = rayPlaneScalar(
+            ray,
+            active.frame.center,
+            active.planeNormal,
+            active.axisVector
+        ) ?: return null
+        val delta = intersection - active.initialScalar
+        if (!delta.isFinite()) return null
+        return active.initialScalar + delta.coerceIn(-MAX_CURSOR_DELTA, MAX_CURSOR_DELTA)
     }
 
     private fun fallbackScalar(active: ActiveScaling, ray: ScalingCursorRay): Float {
@@ -1152,26 +1181,9 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         center: Vector3f,
         basis: ScalingCameraBasis,
         axisVector: Vector3f
-    ): Float {
-        val intersection = if (abs(axisVector.dot(basis.forward)) > PLANE_AXIS_PARALLEL) {
-            null
-        } else {
-            rayPlaneScalar(ray, center, basis.forward, axisVector)
-        }
-        if (intersection != null) return intersection
-        val fallback = fallbackDelta(
-            ray,
-            basis.forward,
-            axisVector,
-            basis.right,
-            basis.up,
-            FALLBACK_SPEED
-        )
-        return if (fallback.isFinite()) {
-            fallback.coerceIn(-MAX_CURSOR_DELTA, MAX_CURSOR_DELTA)
-        } else {
-            0.0f
-        }
+    ): Float? {
+        if (abs(axisVector.dot(basis.forward)) > PLANE_AXIS_PARALLEL) return 0.0f
+        return rayPlaneScalar(ray, center, basis.forward, axisVector)
     }
 
     private fun rayPlaneScalar(
@@ -1184,7 +1196,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         if (abs(denominator) < RAY_PLANE_EPSILON || !denominator.isFinite()) return null
         val rawDistance = Vector3f(planePoint).sub(ray.origin).dot(planeNormal) / denominator
         if (!rawDistance.isFinite() || rawDistance < -RAY_PLANE_EPSILON) return null
-        val distance = rawDistance.coerceIn(0.0f, REACH.toFloat())
+        val distance = rawDistance.coerceAtLeast(0.0f)
         val point = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(distance))
         return Vector3f(point).sub(planePoint).dot(axisVector).takeIf { it.isFinite() }
     }
@@ -1199,24 +1211,23 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         if (abs(delta) <= CURSOR_EPSILON) return 1.0f
         val bounds = DisplayRaycast.bounds(display)
         val rawInitialOffset = rawHandleOffset(active, 1.0f, bounds)
-        if (!rawInitialOffset.isFinite() || !targetHandle.isFinite()) {
-            return reducedDeltaFactor(active, delta)
-        }
-        val smallSize = abs(active.initialScale) < SMALL_SIZE_SCALE ||
-            rawInitialOffset <= MIN_AXIS_LENGTH + HANDLE_EPSILON
-        val outwardAtMaxHandle = rawInitialOffset >= MAX_AXIS_LENGTH - HANDLE_EPSILON &&
-            targetHandle >= active.initialHandle
+        if (!rawInitialOffset.isFinite() || !targetHandle.isFinite()) return 1.0f
+        val smallSize = rawInitialOffset <= MIN_AXIS_LENGTH + HANDLE_EPSILON
+        val initiallySaturated = rawInitialOffset < MIN_AXIS_LENGTH - HANDLE_EPSILON ||
+            rawInitialOffset > MAX_AXIS_LENGTH + HANDLE_EPSILON
         val (minFactor, maxFactor) = factorBounds(active)
-        if (smallSize || outwardAtMaxHandle) return reducedDeltaFactor(active, delta)
+        if (smallSize || initiallySaturated) return reducedDeltaFactor(active, delta)
+        val initialProbe = rawHandleOffset(active, 1.01f, bounds)
+        if (!initialProbe.isFinite() ||
+            abs(initialProbe - rawInitialOffset) <= HANDLE_EPSILON
+        ) return reducedDeltaFactor(active, delta)
         if (targetHandle <= 0.0f) return minFactor
 
         val lowOffset = handleOffsetForFactor(active, minFactor, bounds)
         val highOffset = handleOffsetForFactor(active, maxFactor, bounds)
         if (!lowOffset.isFinite() || !highOffset.isFinite() ||
             highOffset <= lowOffset + HANDLE_EPSILON
-        ) {
-            return reducedDeltaFactor(active, delta)
-        }
+        ) return reducedDeltaFactor(active, delta)
         val wanted = targetHandle.coerceIn(lowOffset, highOffset)
         if (wanted <= lowOffset) return minFactor
         if (wanted >= highOffset) return maxFactor
@@ -1233,7 +1244,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         return if (factor.isFinite() && factor > 0.0f) factor else reducedDeltaFactor(active, delta)
     }
 
-    /** Anchors a monotonic active-axis handle function to the visible handle captured at drag start. */
+    /** Anchors a monotonic candidate handle function to the visible handle captured at drag start. */
     private fun handleOffsetForFactor(active: ActiveScaling, factor: Float, bounds: BoundingBox): Float {
         val initial = rawHandleOffset(active, 1.0f, bounds)
         val offset = rawHandleOffset(active, factor, bounds)
@@ -1241,17 +1252,43 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         return active.initialHandle * (offset / initial)
     }
 
-    private fun rawHandleOffset(active: ActiveScaling, factor: Float, bounds: BoundingBox): Float {
-        val magnitude = abs(active.initialScale) * factor
-        if (!magnitude.isFinite() || magnitude <= 0.0f) return Float.NaN
-        val localSize = maxOf(
-            bounds.max.x - bounds.min.x,
-            bounds.max.y - bounds.min.y,
-            bounds.max.z - bounds.min.z
+    private fun candidateScale(active: ActiveScaling, factor: Float): Vector3f {
+        val initial = active.initialTransformation
+        val scale = Vector3f(
+            sanitizeScale(initial.scale.x),
+            sanitizeScale(initial.scale.y),
+            sanitizeScale(initial.scale.z)
         )
-        val size = (localSize * magnitude).toFloat()
+        setScaleComponent(scale, active.axis, sanitizeScale(active.initialScale * factor))
+        return scale
+    }
+
+    private fun candidateLinear(active: ActiveScaling, factor: Float): Matrix4f {
+        if (active.frame.mode == TranslationMode.GLOBAL) {
+            val scale = Vector3f(1.0f)
+            setScaleComponent(scale, active.axis, factor)
+            return Matrix4f().scale(scale).mul(active.initialLinear)
+        }
+        val initial = active.initialTransformation
+        return Matrix4f()
+            .rotate(initial.leftRotation)
+            .scale(candidateScale(active, factor))
+            .rotate(initial.rightRotation)
+    }
+
+    private fun rawHandleOffset(active: ActiveScaling, factor: Float, bounds: BoundingBox): Float {
+        if (!factor.isFinite() || factor <= 0.0f) return Float.NaN
+        val size = when (active.frame.mode) {
+            TranslationMode.GLOBAL -> globalHandleSize(
+                candidateLinear(active, factor),
+                bounds,
+                active.axis
+            )
+            TranslationMode.LOCAL -> localHandleSize(bounds, candidateScale(active, factor), active.axis)
+        }
         if (!size.isFinite()) return Float.NaN
-        return axisLength(size)
+        val offset = rawAxisLength(size)
+        return if (offset.isFinite() && offset >= 0.0f) offset else Float.NaN
     }
 
     private fun factorBounds(active: ActiveScaling): Pair<Float, Float> {

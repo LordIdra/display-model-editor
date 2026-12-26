@@ -244,7 +244,8 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
             eye.y.toFloat(),
             eye.z.toFloat()
         )
-        return offset.lengthSquared() <= (REACH * REACH).toFloat()
+        if (session.active == null && offset.lengthSquared() > (REACH * REACH).toFloat()) return false
+        return true
     }
 
     private fun targetDisplay(session: TranslationSession): Display? =
@@ -482,8 +483,7 @@ class TranslationManager(private val plugin: JavaPlugin) : Listener {
         }
         val frame = active.gridFrame
         val matrix = DisplayRaycast.transformationMatrix(display)
-        val center = displayCenter(display, matrix)
-        val gridPoint = frame.worldToGrid(center)
+        val gridPoint = frame.worldToGrid(worldTranslation(session, display.transformation.translation))
         val axis = gridAxis(active.axis)
         val snappedCoordinate = GridMath.snapScalar(gridCoordinate(gridPoint, axis), active.gridSize)
         val radius = GridVisualizer.MAX_CROSSES / 2
