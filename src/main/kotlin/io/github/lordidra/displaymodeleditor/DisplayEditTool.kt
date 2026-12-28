@@ -31,7 +31,10 @@ abstract class DisplayEditTool(stack: ItemStack) : RebarItem(stack), InteractReb
         if (priority != EventPriority.NORMAL || event.hand != EquipmentSlot.HAND) return
         val leftClick = event.action.isLeftClick
         if (!leftClick && !event.action.isRightClick) return
-        val display = DisplayRaycast.raycast(event.player)?.display ?: return
+        val display = DisplayRaycast.raycastForEdit(event.player)?.display ?: return
+        if (DisplayRaycast.TUNNELING_TAG in display.scoreboardTags) {
+            DisplayModelEditor.selectionManager.restoreTunneledDisplay(event.player, display)
+        }
         if (!leftClick && event.player.isSneaking) {
             event.setUseItemInHand(Event.Result.DENY)
             event.setUseInteractedBlock(Event.Result.DENY)
@@ -62,12 +65,13 @@ abstract class DisplayEditTool(stack: ItemStack) : RebarItem(stack), InteractReb
     companion object : Listener {
         fun tunnelingInstructions(): List<String> = listOf(
             "displaymodeleditor.lore.tunnel.native",
-            "displaymodeleditor.lore.tunnel.sneak"
         )
 
         fun initialize() {
             val plugin = DisplayModelEditor.instance
             plugin.server.pluginManager.registerEvents(this, plugin)
+            DeleteTool.initialize(plugin)
+            AirCycleHandler.initialize(plugin)
         }
 
         @EventHandler

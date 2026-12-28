@@ -30,7 +30,7 @@ class LabelTool(stack: ItemStack) : DisplayEditTool(stack) {
 
     companion object {
         const val ITEM_KEY = "label"
-        val ITEM_MATERIAL = Material.PAPER
+        val ITEM_MATERIAL = Material.CLAY_BALL
 
         fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.label.description",

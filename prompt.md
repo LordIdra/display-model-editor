@@ -213,3 +213,111 @@ Integrate labelling into the export/import functionality by using the addEntity 
 - please add little arrows (cyan if selected, darkish gray if unselected) to options in lore that can be cycled between, eg > Item <
 - create display tool does not conform to snapping to grid
 
+### Phase 13
+
+- Cyan lore is incorrect - I just see `<cyan>> Item <cyan><` in the lore
+- Blocks displays should be a single number, not formatted with 'blocks'
+- Just get rid of the grid crosses entirely
+- The grid should be global fixed, not centered on the display, and the scale should be global as well. Just stop the grid from being relative to the display in any way, it should be global
+- The clear grid button should be a barrier and when selected should STILL be a barrier and the others still light gray concrete
+- Change the scale action bar text to just show the axis scale number only, in yellow
+- Add action bar text when using the rotate tool showing just the number of degrees with a degree symbol, in yellow
+- Change the scale cubes to be rotated the same as the display
+- For some reason I sometimes just can't scale at all. Like I select the scale cube and move my cursor and absolutely nothing happens for no apparent reason
+- Add action bar text when translating showing just the offset from the original position only, in yellow
+- I am getting the addon footer text duplicates hundreds of times on display model editor block. This often results from not cloning when you should have. Can you investigate?
+- Remove the action bar text when I delete a display
+
+### Phase 14
+
+- Scaling is just broken. Ok can we just change scaling to work by always moving the cube to where you're looking at on its axis, none of the 'delta gets smaller as the display gets smaller' stuff
+- Translate action bar text disappears basically immediately
+- Switching between global/local should keep the current display selected
+- Delete should make the display you're about to delete glow red, and only delete when right clicked a second time, and cancel on left click or scroll off
+- I think the text display created with the create displays tool is being rotated the wrong direction, and when rotating text displays they are facing the wrong way - you need to add 180 degrees
+- Left clicking with translate, rotate, scale should cancel and revert the display to its original transform before you started using the tool
+
+### Phase 15
+
+The codebase is disorganised and overcomplicates some simple things. Please stop, take stock of the requirements, clarify anything you don't know, and refactor the codebase to simplify as much as possible and ensure conformance to every requirement. Create and maintain a list of the stated requirements, constantly update it when I add new requirements or change existing ones, and if there are any contradictions ask me directly. Do this before starting any work. Whenever any work is finished, systematically verify that every requirement is upheld. From now on, please also run through the following checklist when implementing any new code:
+- What assumptions and decisions are you making? Do any of them need my input?
+- Does it need to exist?
+- Is it already in the codebase?
+- What is the MINIMUM amount of code needed to implement this?
+- What is the MINIMUM amount of testing needed to verify this feature?
+
+When you refactor, extract out as much logic as you possibly can and write tests for it. You should aim to write tests for anything that does not actually require a server to be launched from now on.
+
+Create an AGENTS.md file to document this.
+
+### Phase 16
+
+- Make the item display default size 0.2 and block display 0.3
+- Make scaling work in ABSOLUTE terms, not relative to the block scale at the start - that makes no sense bruh
+- Somehow, the local rotation tool does not work properly at all. If I just place a display and then rotate, the rotation points are not aligned to the cardinal directions, they are seemingly random. Like there are major points at 135 degrees. What the hell is going on
+- Local translation STILL does not respect the grid
+- Global translation STILL seems to snap to a grid relative to the starting point
+- Delete tool does not in fact make the selected display glow red while waiting for confirmation as requested
+
+### Phase 17
+
+- Often when I right click an axis to rotate, the entire axis display suddenly flips around - I can see this because of the interpolation, not really sure why
+- Make any tools which are blocks just use a clay ball as their item and utilise item models
+- Local translation action bar text should be in absolute blocks, not relative to the side of the display
+- Make sneak right clicking air cycle through any tools which cycle through options, instead of scrolling
+- When an item is rotated, the edges are from the correct location to the correct location, but are rolled incorrectly. They should be orthogonally aligned with the faces of the vertex cube displays.
+- Make it so that when you are sneaking and right click with the create display tool, it duplicates the display you are looking at in-place
+- Make sneaking disable grid snapping for scale/translate
+- The 'disable grid' option is just named 'Barrier'
+- Make the highlight lines and vertices 2x smaller
+- Left clicking should only discard the changes done by the CURRENT transformation. So if I rotate on X, then start to rotate on Y but left click, the rotation I did on X should be preserved
+- Make the axis lines 2x smaller
+- Slightly decrease the default brightness of scale cubes and axis lines
+- When holding a tool which can be local or global, show to the action bar `'Mode: [local/global]'` with local being colored red and global being colored green
+- When generating code, assume the user has already imported everything needed - never use qualified names
+- When generating code, use the inbuilt display builder methods and never modify the created displays directly
+- Use TransformBuilder to generate the transformations
+- When generating code, use e.g. Material.BLUE_CONCRETE directly
+- When calling display builder methods, ensure you are not overriding a default with the same value, and take into account the display's default values when it is spawned in (e.g. persistent is true by default)
+
+### Phase 18
+
+- Make the axes twice as long
+- If I do a translation, right click to finish it, and then left click, it gets reverted. I explicitly said not to do this in phase 17
+- There is something wrong with global rotations. If I rotate a display to 45 degrees and finish, then rotate it on the same axis again and look at 45 degrees, the display is in a DIFFERENT orientation. This makes no sense.
+- Clear grid option still named 'barrier'
+- Ensure you account for floating point weirdness in transformations; 0.29999924f should round to 0.3f in generated code
+- Ensure correct indentation in generated code
+- Put transformation operations on separate lines, not on one line:
+    .transformation(
+        TransformBuilder()
+            .translate(Vector3f(0.29999924f, -0.29999542f, -0.20000076f))
+            .rotate(Quaternionf(0.0f, 0.70710677f, 0.0f, 0.70710677f))
+            .scale(Vector3f(0.2f, 0.2f, 0.2f))
+            .rotate(Quaternionf(0.0f, 0.0f, 0.0f, 1.0f)).buildForItemDisplay()
+        )
+- Use XYZ rotation instead of quaternions for simplicity and conciseness
+- Omit operations if they do nothing (e.g. rotation of 0, 0, 0)
+
+### Phase 19
+
+- Make tools use global transform by default
+- Text displays still do not actually face the text towards you when you're creating them and the text appears to rotate the opposite direction as you walk around looking at the same point
+- I scaled a text display and the highlight frame has disintegrated and many of the edges and vertices don't connect any more
+
+### Phase 20
+
+- When generating code, omit `FIXED` for all item displays and multiply the generated transformation scale by `0.5` to account for the omitted fixed rendered scale
+
+### Phase 21
+
+- Do not include `tryRemoveAllEntities()` or `heldEntities.clear()` in generated code
+
+### Phase 22
+
+- Do not add `0.5` to generated translation Y components; emit the snapshot translation unchanged
+
+### Phase 23
+
+- Compensate for Rebar’s automatic block-display pivot adjustment by appending `+0.5` after all transformation operations, including for identity block transformations
+

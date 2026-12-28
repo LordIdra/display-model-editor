@@ -13,8 +13,6 @@ import org.joml.Matrix4f
 import kotlin.math.atan2
 
 object DisplayFactory {
-    const val DISPLAY_SCALE = 0.25f
-
     fun create(
         type: DisplayType,
         targetLocation: Location,
@@ -46,7 +44,7 @@ object DisplayFactory {
     }
 
     fun modelOrigin(holder: DisplayModelCreatorBlock): Location =
-        holder.block.location.toCenterLocation().add(0.0, 1.0, 0.0)
+        holder.block.location.toCenterLocation().add(0.0, 0.5, 0.0)
 
     fun transformation(
         type: DisplayType,
@@ -60,11 +58,11 @@ object DisplayFactory {
                 (targetLocation.y - originLocation.y).toFloat(),
                 (targetLocation.z - originLocation.z).toFloat()
             )
-            .scale(DISPLAY_SCALE)
+            .scale(DisplayDefaults.scale(type))
         if (type == DisplayType.TEXT) {
             val dx = player.eyeLocation.x - targetLocation.x
             val dz = player.eyeLocation.z - targetLocation.z
-            matrix.rotateY(atan2(-dx, dz).toFloat())
+            matrix.rotateY(atan2(dx, dz).toFloat())
         }
         return matrix
     }

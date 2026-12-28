@@ -123,7 +123,8 @@ class EditTextMenu(private val displayId: UUID) {
                             "displaymodeleditor.lore.background.clear"
                         ),
                         listOf(current),
-                        current
+                        current,
+                        cyclic = false
                     )
                 )
             }

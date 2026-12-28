@@ -33,12 +33,11 @@ class GridTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemHandler {
 
     companion object {
         const val ITEM_KEY = "grid"
-        val ITEM_MATERIAL = Material.GOLD_BLOCK
+        val ITEM_MATERIAL = Material.CLAY_BALL
 
         fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.grid.description",
             listOf(
-                "displaymodeleditor.lore.grid.toggle",
                 "displaymodeleditor.lore.grid.size"
             )
         )

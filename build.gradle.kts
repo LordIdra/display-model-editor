@@ -36,6 +36,10 @@ dependencies {
     compileOnly(kotlin("stdlib"))
     compileOnly("io.papermc.paper:paper-api:$minecraftVersion.build.+")
     compileOnly("io.github.pylonmc:rebar:$rebarVersion")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.joml:joml:1.10.9")
+    testImplementation("io.github.pylonmc:rebar:$rebarVersion")
+    testImplementation("io.papermc.paper:paper-api:$minecraftVersion.build.+")
 }
 
 // Settings for IntelliJ

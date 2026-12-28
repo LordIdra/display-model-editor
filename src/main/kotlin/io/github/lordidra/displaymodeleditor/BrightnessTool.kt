@@ -17,7 +17,7 @@ class BrightnessTool(stack: ItemStack) : DisplayEditTool(stack) {
 
     companion object {
         const val ITEM_KEY = "brightness"
-        val ITEM_MATERIAL = Material.GLOWSTONE_DUST
+        val ITEM_MATERIAL = Material.CLAY_BALL
 
         fun lore(): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.brightness.description",

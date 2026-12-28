@@ -35,7 +35,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.ln
-import kotlin.math.sqrt
 
 private enum class ScaleAxis(val direction: Vector3f, val material: Material) {
     X_POSITIVE(Vector3f(1.0f, 0.0f, 0.0f), Material.RED_CONCRETE),
@@ -52,7 +51,13 @@ private data class ScalingCameraBasis(val forward: Vector3f, val right: Vector3f
 
 private data class ScalingAxisHit(val axis: ScaleAxis, val distanceSquared: Float)
 
-private const val HANDLE_DISTANCE = 0.8f
+private const val HANDLE_DISTANCE = TransformMath.HANDLE_DISTANCE
+private const val MIN_SCALE_HANDLE_LENGTH = TransformMath.MIN_HANDLE_LENGTH
+
+private fun renderedAxisLength(size: Float): Float {
+    if (!size.isFinite()) return MIN_SCALE_HANDLE_LENGTH
+    return maxOf(size, MIN_SCALE_HANDLE_LENGTH)
+}
 
 private data class GizmoFrame(
     val mode: TranslationMode,
@@ -64,10 +69,12 @@ private data class GizmoFrame(
     fun handle(axis: ScaleAxis): Vector3f? {
         val direction = directions[axis] ?: return null
         val length = lengths[axis] ?: return null
-        return Vector3f(center).add(Vector3f(direction).mul(length * HANDLE_DISTANCE))
+        return Vector3f(center).add(
+            Vector3f(direction).mul(renderedAxisLength(length) * HANDLE_DISTANCE)
+        )
     }
 
-    fun handleOffset(axis: ScaleAxis): Float? = lengths[axis]?.let { it * HANDLE_DISTANCE }
+    fun rawHandleOffset(axis: ScaleAxis): Float? = lengths[axis]?.let { it * HANDLE_DISTANCE }
 }
 
 private data class ActiveScaling(
@@ -92,9 +99,9 @@ private data class ScalingSession(
     val player: Player,
     val targetId: UUID,
     val origin: Location,
+    var originalTransformation: Transformation,
     val axes: MutableMap<ScaleAxis, ItemDisplay> = mutableMapOf()
 ) {
-    val gridVisualizer = GridVisualizer(player)
     var hoveredAxis: ScaleAxis? = null
     var active: ActiveScaling? = null
     var lastEye: Location? = null
@@ -137,20 +144,21 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 val frame = computeFrame(display, mode)
                 val axisVector = frame.directions[hit.axis] ?: return true
                 val basis = cameraBasis(eye)
-                val initialScalar = startingScalar(ray, frame.center, basis, axisVector) ?: return true
-                val initialHandle = frame.handleOffset(hit.axis) ?: return true
+                val initialHandle = frame.rawHandleOffset(hit.axis) ?: return true
+                val initialScalar = startingScalar(ray, frame.center, axisVector, initialHandle) ?: return true
                 val transformation = display.transformation
                 val matrix = DisplayRaycast.transformationMatrix(display)
                 if (mode == TranslationMode.GLOBAL &&
                     (!validMatrix(matrix) || !validScale(transformation.scale))
                 ) return true
+                current.originalTransformation = TransformationUpdates.copyTransformation(display.transformation)
                 current.active = ActiveScaling(
                     hit.axis,
                     frame,
                     captureGridFrame(current, display, mode),
                     boundsCenter(DisplayRaycast.bounds(display)),
                     linearMatrix(matrix),
-                    copyTransformation(transformation),
+                    TransformationUpdates.copyTransformation(transformation),
                     sanitizeScale(scaleComponent(transformation.scale, hit.axis)),
                     initialHandle,
                     basis.forward,
@@ -159,7 +167,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                     axisVector,
                     initialScalar,
                     Matrix4f(matrix),
-                    copyTransformation(transformation)
+                    TransformationUpdates.copyTransformation(transformation)
                 )
                 current.hoveredAxis = hit.axis
                 current.lastEye = null
@@ -169,7 +177,6 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 current.rebaseTask = null
                 current.rebasePending = false
                 updateAxes(current)
-                updateGridVisual(current)
                 current.active?.let { showCurrentSize(current, display, it) }
                 updateOccluders(current, eye)
                 return true
@@ -178,16 +185,14 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
         val suppressCreatorClick = current != null && creatorBlockInteraction &&
             findScalingAxisHit(current, ray) != null
-        val displayHit = DisplayRaycast.raycastDisplays(
-            player.world,
-            eye,
-            eye.direction,
-            REACH
-        ) ?: return suppressCreatorClick
+        val displayHit = DisplayRaycast.raycastForEdit(player, REACH) ?: return suppressCreatorClick
         if (occlusionDistance != null &&
             displayHit.position.distanceSquared(eye.toVector()) > occlusionDistance * occlusionDistance
         ) return suppressCreatorClick
         val display = displayHit.display ?: return suppressCreatorClick
+        if (DisplayRaycast.TUNNELING_TAG in display.scoreboardTags) {
+            DisplayModelEditor.selectionManager.restoreTunneledDisplay(player, display)
+        }
         if (current == null || current.targetId != display.uniqueId) {
             clear(player.uniqueId)
             createSession(player, display)
@@ -197,7 +202,16 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
     }
 
     fun onLeftClick(player: Player) {
-        clear(player.uniqueId)
+        revertAndClear(player.uniqueId)
+    }
+
+    private fun revertAndClear(playerId: UUID) {
+        val session = sessions[playerId]
+        val display = session?.let { targetDisplay(it) }
+        if (session?.active != null && display != null && display.world == session.origin.world) {
+            TransformationUpdates.restore(display, session.origin, session.originalTransformation)
+        }
+        clear(playerId)
     }
 
     private fun updatePlayer(
@@ -246,7 +260,6 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         session.lastEye = eye.clone()
         session.lastMatrix = Matrix4f(matrix)
         session.lastGridSettings = gridSettings
-        session.gridVisualizer.clear()
         session.hoveredAxis = findScalingAxisHit(session, cursorRay(eye))?.axis
         updateAxes(session)
         updateOccluders(session, eye)
@@ -256,7 +269,12 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         if (DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) return
         val origin = DisplayOwnership.origin(display) ?: return
         normalizeOrigin(display, origin)
-        val session = ScalingSession(player, display.uniqueId, origin)
+        val session = ScalingSession(
+            player,
+            display.uniqueId,
+            origin,
+            TransformationUpdates.copyTransformation(display.transformation)
+        )
         ScaleAxis.entries.forEach { spawnAxis(session, it) }
         sessions[player.uniqueId] = session
     }
@@ -332,7 +350,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 TranslationMode.GLOBAL -> globalHandleSize(matrix, bounds, axis)
                 TranslationMode.LOCAL -> localHandleSize(bounds, transformation.scale, axis)
             }
-            axis to axisLength(size)
+            axis to size
         }
         return GizmoFrame(
             mode,
@@ -347,17 +365,15 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         session: ScalingSession,
         display: Display,
         mode: TranslationMode
-    ): GridMath.GridFrame? = try {
-        if (mode == TranslationMode.GLOBAL) {
-            GridMath.globalFrame(display.world)
-        } else {
-            GridMath.localFrame(
-                session.origin,
-                Matrix4f().rotate(display.transformation.leftRotation)
-            )
-        }
-    } catch (_: RuntimeException) {
-        null
+    ): GridMath.GridFrame = if (mode == TranslationMode.GLOBAL) {
+        GridMath.globalFrame(display.world)
+    } else {
+        GridMath.rawLocalFrame(
+            session.origin,
+            Matrix4f()
+                .rotate(display.transformation.leftRotation)
+                .scale(Vector3f(boundsSize(DisplayRaycast.bounds(display))))
+        )
     }
 
     private fun updateAxes(session: ScalingSession) {
@@ -368,6 +384,8 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             session.origin.y.toFloat(),
             session.origin.z.toFloat()
         )
+        val displayRotation = Quaternionf(display.transformation.leftRotation)
+            .mul(display.transformation.rightRotation)
         ScaleAxis.entries.forEach { axis ->
             val direction = frame.directions[axis]
             if (direction == null) {
@@ -384,7 +402,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
                 session.origin,
                 Transformation(
                     translation,
-                    AxisAngle4f(),
+                    AxisAngle4f(displayRotation),
                     Vector3f(frame.thickness * 2.0f),
                     AxisAngle4f()
                 )
@@ -453,24 +471,9 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         }.minByOrNull { it.distanceSquared }
     }
 
-    private fun axisLength(matrix: Matrix4f, bounds: BoundingBox): Float =
-        axisLength(displaySize(matrix, bounds))
-
-    private fun axisLength(size: Float): Float {
-        if (!size.isFinite()) return MIN_AXIS_LENGTH
-        return (0.5 * ln(1.0 + size * 4.0))
-            .coerceIn(MIN_AXIS_LENGTH.toDouble(), MAX_AXIS_LENGTH.toDouble())
-            .toFloat()
-    }
-
-    private fun rawAxisLength(size: Float): Float {
-        if (!size.isFinite() || size < 0.0f) return Float.NaN
-        return (0.5 * ln(1.0 + size * 4.0)).toFloat()
-    }
-
     private fun axisThickness(matrix: Matrix4f, bounds: BoundingBox): Float {
         val size = displaySize(matrix, bounds)
-        return (0.04 * ln(1.0 + size * 10.0)).coerceIn(0.02, 0.08).toFloat()
+        return (0.02 * ln(1.0 + size * 10.0)).coerceIn(0.01, 0.04).toFloat()
     }
 
     private fun boundsSize(bounds: BoundingBox): Float = maxOf(
@@ -535,15 +538,12 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
     }
 
     private fun clear(playerId: UUID) {
-        val session = sessions.remove(playerId)
-        val player = session?.player ?: Bukkit.getPlayer(playerId)
-        if (session != null) clearCurrentSize(session) else player?.clearPersistentActionBar()
-        if (session == null) return
+        val session = sessions.remove(playerId) ?: return
+        clearCurrentSize(session)
         session.rebaseTask?.cancel()
         session.rebaseTask = null
         session.rebasePending = false
         restoreOccluders(session)
-        session.gridVisualizer.clear()
         session.axes.values.forEach { display ->
             DisplayModelEditor.temporaryDisplayManager.remove(session.player, display)
         }
@@ -555,97 +555,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         session.rebasePending = false
         session.active = null
         session.lastEye = null
-        session.gridVisualizer.clear()
         clearCurrentSize(session)
-    }
-
-    private fun updateGridVisual(session: ScalingSession) {
-        val active = session.active
-        val frame = active?.gridFrame
-        val settings = DisplayModelEditor.gridManager.settings(session.player)
-        if (active == null || frame == null || !settings.enabled || !validGridSize(settings.size)) {
-            session.gridVisualizer.clear()
-            return
-        }
-        val display = targetDisplay(session)
-        if (display == null) {
-            session.gridVisualizer.clear()
-            return
-        }
-        val current = currentFrame(session, display)
-        val activeVector = current.directions[active.axis]
-        if (activeVector == null) {
-            session.gridVisualizer.clear()
-            return
-        }
-        session.gridVisualizer.update(
-            GridVisualizer.VisualSpec(
-                frame = frame,
-                visualOrigin = session.origin,
-                activeAxis = gridAxis(active.axis),
-                activeVector = activeVector,
-                thickness = current.thickness
-            ),
-            gridPoints(active, frame, settings.size, current)
-        )
-    }
-
-    private fun gridPoints(
-        active: ActiveScaling,
-        frame: GridMath.GridFrame,
-        size: Float,
-        visualFrame: GizmoFrame
-    ): List<Vector3f> {
-        if (!validGridSize(size)) return emptyList()
-        val center = frame.worldToGrid(visualFrame.center)
-        if (!center.isFinite()) return emptyList()
-        val nearest = Vector3f(
-            GridMath.snapScalar(center.x, size),
-            GridMath.snapScalar(center.y, size),
-            GridMath.snapScalar(center.z, size)
-        )
-        val activeAxis = gridAxis(active.axis)
-        val otherAxes = listOf(Axis.X, Axis.Y, Axis.Z).filter { it != activeAxis }
-        val slice = gridCoordinate(nearest, activeAxis)
-        val points = mutableListOf<Vector3f>()
-        for (firstOffset in -GRID_VISUAL_RADIUS..GRID_VISUAL_RADIUS) {
-            for (secondOffset in -GRID_VISUAL_RADIUS..GRID_VISUAL_RADIUS) {
-                val point = Vector3f(nearest)
-                setGridCoordinate(
-                    point,
-                    otherAxes[0],
-                    gridCoordinate(nearest, otherAxes[0]) + firstOffset * size
-                )
-                setGridCoordinate(
-                    point,
-                    otherAxes[1],
-                    gridCoordinate(nearest, otherAxes[1]) + secondOffset * size
-                )
-                setGridCoordinate(point, activeAxis, slice)
-                points.add(point)
-            }
-        }
-        return points.sortedBy { it.distanceSquared(center) }.take(GridVisualizer.MAX_CROSSES)
-    }
-
-    private fun gridAxis(axis: ScaleAxis): Axis = when (axis) {
-        ScaleAxis.X_POSITIVE, ScaleAxis.X_NEGATIVE -> Axis.X
-        ScaleAxis.Y_POSITIVE, ScaleAxis.Y_NEGATIVE -> Axis.Y
-        ScaleAxis.Z_POSITIVE, ScaleAxis.Z_NEGATIVE -> Axis.Z
-    }
-
-    private fun gridCoordinate(point: Vector3f, axis: Axis): Float = when (axis) {
-        Axis.X -> point.x
-        Axis.Y -> point.y
-        Axis.Z -> point.z
-    }
-
-    private fun setGridCoordinate(point: Vector3f, axis: Axis, value: Float) {
-        when (axis) {
-            Axis.X -> point.x = value
-            Axis.Y -> point.y = value
-            Axis.Z -> point.z = value
-        }
     }
 
     private fun scaleActive(player: Player, eye: Location) {
@@ -675,29 +585,25 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             rebase(session, display, eye)
             return
         }
-        val delta = cursorScalar - active.initialScalar
-        if (abs(delta) <= CURSOR_EPSILON) {
-            session.lastEye = eye.clone()
-            session.lastGridSettings = gridSettings
-            updateOccluders(session, eye)
-            return
-        }
-        val targetHandle = active.initialHandle + delta
-        val factor = scaleFactor(display, active, targetHandle, delta)
         session.lastEye = eye.clone()
         session.lastGridSettings = gridSettings
         if (active.frame.mode == TranslationMode.GLOBAL) {
+            val initialWorldSize = active.frame.lengths[active.axis] ?: return
+            val factor = TransformMath.globalScaleFactor(
+                cursorScalar,
+                initialWorldSize,
+                active.initialScale
+            )
             if (!applyGlobal(session, display, active, factor)) {
                 rejectGlobal(session, display, active, eye)
                 return
             }
         } else {
-            scaleLocal(session, display, active, factor)
+            scaleLocal(session, display, active, cursorScalar)
         }
         session.lastMatrix = Matrix4f(active.expectedMatrix)
         showCurrentSize(session, display, active)
         updateAxes(session)
-        updateGridVisual(session)
         updateOccluders(session, eye)
     }
 
@@ -707,8 +613,8 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         rawFactor: Float
     ): Float {
         val settings = DisplayModelEditor.gridManager.settings(session.player)
-        if (!settings.enabled || active.gridFrame == null || !validGridSize(settings.size)) return rawFactor
-        val initialMagnitude = axisRow(active.initialLinear, active.axis).length()
+        if (!settings.enabled || session.player.isSneaking || active.gridFrame == null || !validGridSize(settings.size)) return rawFactor
+        val initialMagnitude = active.frame.lengths[active.axis] ?: return rawFactor
         if (!initialMagnitude.isFinite() || initialMagnitude <= 0.0f) return rawFactor
         val effectiveMagnitude = initialMagnitude * rawFactor
         if (!effectiveMagnitude.isFinite() || effectiveMagnitude <= 0.0f) return rawFactor
@@ -809,7 +715,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         ) return false
         if ((candidate.determinant() < 0.0f) != (readback.determinant() < 0.0f)) return false
         active.expectedMatrix = readback
-        active.lastValidTransformation = copyTransformation(transformation)
+        active.lastValidTransformation = TransformationUpdates.copyTransformation(transformation)
         return true
     }
 
@@ -821,7 +727,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         active.expectedMatrix = TransformationUpdates.writeTarget(
             display,
             session.origin,
-            copyTransformation(active.lastValidTransformation)
+            TransformationUpdates.copyTransformation(active.lastValidTransformation)
         )
         true
     } catch (_: RuntimeException) {
@@ -837,7 +743,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         TransformationUpdates.writeTarget(
             display,
             session.origin,
-            copyTransformation(active.lastValidTransformation)
+            TransformationUpdates.copyTransformation(active.lastValidTransformation)
         )
         stopActive(session)
         session.hoveredAxis = null
@@ -849,10 +755,11 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         session: ScalingSession,
         display: Display,
         active: ActiveScaling,
-        factor: Float
+        cursorScalar: Float
     ) {
         val initial = active.initialTransformation
-        val scale = updatedScale(session, active, factor)
+        val baseSize = boundsSize(DisplayRaycast.bounds(display))
+        val scale = updatedScale(session, active, cursorScalar, baseSize)
         val linear = Matrix4f()
             .rotate(initial.leftRotation)
             .scale(scale)
@@ -872,13 +779,14 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             initial.rightRotation
         )
         active.expectedMatrix = TransformationUpdates.writeTarget(display, session.origin, transformation)
-        active.lastValidTransformation = copyTransformation(display.transformation)
+        active.lastValidTransformation = TransformationUpdates.copyTransformation(display.transformation)
     }
 
     private fun updatedScale(
         session: ScalingSession,
         active: ActiveScaling,
-        factor: Float
+        cursorScalar: Float,
+        baseSize: Float
     ): Vector3f {
         val initialScale = active.initialTransformation.scale
         val scale = Vector3f(
@@ -886,10 +794,10 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             sanitizeScale(initialScale.y),
             sanitizeScale(initialScale.z)
         )
-        if (!factor.isFinite() || factor <= 0.0f) return scale
-        val rawComponent = active.initialScale * factor
+        if (!cursorScalar.isFinite()) return scale
+        val rawComponent = TransformMath.absoluteScale(cursorScalar, baseSize)
         val settings = DisplayModelEditor.gridManager.settings(session.player)
-        val snappedComponent = if (settings.enabled && active.gridFrame != null &&
+        val snappedComponent = if (settings.enabled && !session.player.isSneaking && active.gridFrame != null &&
             validGridSize(settings.size) && rawComponent.isFinite() && rawComponent != 0.0f
         ) {
             GridMath.snapScale(rawComponent, settings.size)
@@ -941,13 +849,6 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
     private fun linearMatrix(matrix: Matrix4f): Matrix4f =
         Matrix4f(matrix).setTranslation(0.0f, 0.0f, 0.0f)
-
-    private fun copyTransformation(transformation: Transformation): Transformation = Transformation(
-        Vector3f(transformation.translation),
-        Quaternionf(transformation.leftRotation),
-        Vector3f(transformation.scale),
-        Quaternionf(transformation.rightRotation)
-    )
 
     private fun validMatrix(matrix: Matrix4f): Boolean {
         for (column in 0..3) {
@@ -1043,58 +944,23 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             rejectGlobal(session, display, active, eye)
             return
         }
-        val frame = computeFrame(display, active.frame.mode)
-        val axisVector = frame.directions[active.axis]
-        val basis = cameraBasis(eye)
-        val ray = cursorRay(eye)
-        val scalar = axisVector?.let { startingScalar(ray, frame.center, basis, it) }
-        if (axisVector == null || scalar == null) {
-            stopActive(session)
-            session.hoveredAxis = null
-            updateAxes(session)
-            updateOccluders(session, eye)
-            return
-        }
-        val initialHandle = frame.handleOffset(active.axis) ?: run {
-            stopActive(session)
-            session.hoveredAxis = null
-            updateAxes(session)
-            updateOccluders(session, eye)
-            return
-        }
-        session.active = ActiveScaling(
-            active.axis,
-            frame,
-            captureGridFrame(session, display, active.frame.mode),
-            boundsCenter(DisplayRaycast.bounds(display)),
-            linearMatrix(matrix),
-            copyTransformation(transformation),
-            sanitizeScale(scaleComponent(transformation.scale, active.axis)),
-            initialHandle,
-            basis.forward,
-            basis.right,
-            basis.up,
-            axisVector,
-            scalar,
-            Matrix4f(matrix),
-            copyTransformation(transformation)
+        session.active = active.copy(
+            expectedMatrix = Matrix4f(matrix),
+            lastValidTransformation = TransformationUpdates.copyTransformation(transformation)
         )
         session.hoveredAxis = active.axis
         session.lastEye = null
         session.lastMatrix = Matrix4f(matrix)
         session.lastGridSettings = DisplayModelEditor.gridManager.settings(session.player)
         updateAxes(session)
-        updateGridVisual(session)
         session.active?.let { showCurrentSize(session, display, it) }
         updateOccluders(session, eye)
     }
 
     private fun showCurrentSize(session: ScalingSession, display: Display, active: ActiveScaling) {
-        val matrix = DisplayRaycast.transformationMatrix(display)
-        val size = displaySize(matrix, DisplayRaycast.bounds(display))
         val axisScale = scaleComponent(display.transformation.scale, active.axis)
-        if (!size.isFinite() || !axisScale.isFinite()) return
-        session.player.sendPersistentActionBar(ScaleTool.sizeComponent(size, axisScale))
+        if (!axisScale.isFinite()) return
+        session.player.sendPersistentActionBar(yellowNumber(axisScale))
     }
 
     private fun clearCurrentSize(session: ScalingSession) {
@@ -1106,25 +972,13 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
     private fun activeCursorScalar(active: ActiveScaling, ray: ScalingCursorRay): Float? {
         if (abs(active.axisVector.dot(active.planeNormal)) > PLANE_AXIS_PARALLEL) {
-            return fallbackScalar(active, ray)
+            return fallbackScalar(active, ray).takeIf { it.isFinite() }
         }
-        val intersection = rayPlaneScalar(
-            ray,
-            active.frame.center,
-            active.planeNormal,
-            active.axisVector
-        ) ?: return null
-        val delta = intersection - active.initialScalar
-        if (!delta.isFinite()) return null
-        return active.initialScalar + delta.coerceIn(-MAX_CURSOR_DELTA, MAX_CURSOR_DELTA)
+        return closestAxisScalar(ray, active.frame.center, active.axisVector)
     }
 
     private fun fallbackScalar(active: ActiveScaling, ray: ScalingCursorRay): Float {
-        val speed = if (abs(active.initialScale) < SMALL_SIZE_SCALE) {
-            SMALL_SIZE_FALLBACK_SPEED
-        } else {
-            FALLBACK_SPEED
-        }
+        val speed = FALLBACK_SPEED
         val delta = fallbackDelta(
             ray,
             active.planeNormal,
@@ -1133,7 +987,7 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
             active.initialUp,
             speed
         )
-        return if (delta.isFinite()) delta.coerceIn(-MAX_CURSOR_DELTA, MAX_CURSOR_DELTA) else 0.0f
+        return if (delta.isFinite()) active.initialScalar + delta else Float.NaN
     }
 
     private fun fallbackDelta(
@@ -1152,7 +1006,8 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         val mouseY = deltaForward.dot(initialUp)
         if (screenLengthSquared < MIN_SCREEN_AXIS) {
             val sign = if (axisVector.dot(planeNormal) >= 0.0f) 1.0f else -1.0f
-            return mouseY * sign * speed
+            val mouseDelta = if (abs(mouseX) > abs(mouseY)) mouseX else mouseY
+            return mouseDelta * sign * speed
         }
         return (mouseX * axisX + mouseY * axisY) / maxOf(screenLengthSquared, 0.25f) * speed
     }
@@ -1179,147 +1034,38 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
     private fun startingScalar(
         ray: ScalingCursorRay,
         center: Vector3f,
-        basis: ScalingCameraBasis,
-        axisVector: Vector3f
+        axisVector: Vector3f,
+        initialHandle: Float
     ): Float? {
-        if (abs(axisVector.dot(basis.forward)) > PLANE_AXIS_PARALLEL) return 0.0f
-        return rayPlaneScalar(ray, center, basis.forward, axisVector)
-    }
-
-    private fun rayPlaneScalar(
-        ray: ScalingCursorRay,
-        planePoint: Vector3f,
-        planeNormal: Vector3f,
-        axisVector: Vector3f
-    ): Float? {
-        val denominator = ray.direction.dot(planeNormal)
-        if (abs(denominator) < RAY_PLANE_EPSILON || !denominator.isFinite()) return null
-        val rawDistance = Vector3f(planePoint).sub(ray.origin).dot(planeNormal) / denominator
-        if (!rawDistance.isFinite() || rawDistance < -RAY_PLANE_EPSILON) return null
-        val distance = rawDistance.coerceAtLeast(0.0f)
-        val point = Vector3f(ray.origin).add(Vector3f(ray.direction).mul(distance))
-        return Vector3f(point).sub(planePoint).dot(axisVector).takeIf { it.isFinite() }
-    }
-
-    private fun scaleFactor(
-        display: Display,
-        active: ActiveScaling,
-        targetHandle: Float,
-        delta: Float
-    ): Float {
-        if (!targetHandle.isFinite() || !delta.isFinite()) return 1.0f
-        if (abs(delta) <= CURSOR_EPSILON) return 1.0f
-        val bounds = DisplayRaycast.bounds(display)
-        val rawInitialOffset = rawHandleOffset(active, 1.0f, bounds)
-        if (!rawInitialOffset.isFinite() || !targetHandle.isFinite()) return 1.0f
-        val smallSize = rawInitialOffset <= MIN_AXIS_LENGTH + HANDLE_EPSILON
-        val initiallySaturated = rawInitialOffset < MIN_AXIS_LENGTH - HANDLE_EPSILON ||
-            rawInitialOffset > MAX_AXIS_LENGTH + HANDLE_EPSILON
-        val (minFactor, maxFactor) = factorBounds(active)
-        if (smallSize || initiallySaturated) return reducedDeltaFactor(active, delta)
-        val initialProbe = rawHandleOffset(active, 1.01f, bounds)
-        if (!initialProbe.isFinite() ||
-            abs(initialProbe - rawInitialOffset) <= HANDLE_EPSILON
-        ) return reducedDeltaFactor(active, delta)
-        if (targetHandle <= 0.0f) return minFactor
-
-        val lowOffset = handleOffsetForFactor(active, minFactor, bounds)
-        val highOffset = handleOffsetForFactor(active, maxFactor, bounds)
-        if (!lowOffset.isFinite() || !highOffset.isFinite() ||
-            highOffset <= lowOffset + HANDLE_EPSILON
-        ) return reducedDeltaFactor(active, delta)
-        val wanted = targetHandle.coerceIn(lowOffset, highOffset)
-        if (wanted <= lowOffset) return minFactor
-        if (wanted >= highOffset) return maxFactor
-
-        var low = minFactor
-        var high = maxFactor
-        repeat(HANDLE_SEARCH_ITERATIONS) {
-            val midpoint = sqrt(low.toDouble() * high.toDouble()).toFloat()
-            val offset = handleOffsetForFactor(active, midpoint, bounds)
-            if (!offset.isFinite()) return reducedDeltaFactor(active, delta)
-            if (offset < wanted) low = midpoint else high = midpoint
-        }
-        val factor = sqrt(low.toDouble() * high.toDouble()).toFloat()
-        return if (factor.isFinite() && factor > 0.0f) factor else reducedDeltaFactor(active, delta)
-    }
-
-    /** Anchors a monotonic candidate handle function to the visible handle captured at drag start. */
-    private fun handleOffsetForFactor(active: ActiveScaling, factor: Float, bounds: BoundingBox): Float {
-        val initial = rawHandleOffset(active, 1.0f, bounds)
-        val offset = rawHandleOffset(active, factor, bounds)
-        if (!initial.isFinite() || initial <= 0.0f || !offset.isFinite()) return Float.NaN
-        return active.initialHandle * (offset / initial)
-    }
-
-    private fun candidateScale(active: ActiveScaling, factor: Float): Vector3f {
-        val initial = active.initialTransformation
-        val scale = Vector3f(
-            sanitizeScale(initial.scale.x),
-            sanitizeScale(initial.scale.y),
-            sanitizeScale(initial.scale.z)
-        )
-        setScaleComponent(scale, active.axis, sanitizeScale(active.initialScale * factor))
-        return scale
-    }
-
-    private fun candidateLinear(active: ActiveScaling, factor: Float): Matrix4f {
-        if (active.frame.mode == TranslationMode.GLOBAL) {
-            val scale = Vector3f(1.0f)
-            setScaleComponent(scale, active.axis, factor)
-            return Matrix4f().scale(scale).mul(active.initialLinear)
-        }
-        val initial = active.initialTransformation
-        return Matrix4f()
-            .rotate(initial.leftRotation)
-            .scale(candidateScale(active, factor))
-            .rotate(initial.rightRotation)
-    }
-
-    private fun rawHandleOffset(active: ActiveScaling, factor: Float, bounds: BoundingBox): Float {
-        if (!factor.isFinite() || factor <= 0.0f) return Float.NaN
-        val size = when (active.frame.mode) {
-            TranslationMode.GLOBAL -> globalHandleSize(
-                candidateLinear(active, factor),
-                bounds,
-                active.axis
-            )
-            TranslationMode.LOCAL -> localHandleSize(bounds, candidateScale(active, factor), active.axis)
-        }
-        if (!size.isFinite()) return Float.NaN
-        val offset = rawAxisLength(size)
-        return if (offset.isFinite() && offset >= 0.0f) offset else Float.NaN
-    }
-
-    private fun factorBounds(active: ActiveScaling): Pair<Float, Float> {
-        val magnitude = abs(active.initialScale).coerceAtLeast(MIN_SCALE)
-        val minFactor = (MIN_SCALE / magnitude).coerceIn(MIN_FACTOR, MAX_FACTOR)
-        val maxFactor = (MAX_SCALE / magnitude).coerceIn(minFactor, MAX_FACTOR)
-        return minFactor to maxFactor
-    }
-
-    private fun reducedDeltaFactor(active: ActiveScaling, delta: Float): Float {
-        val (minFactor, maxFactor) = factorBounds(active)
-        val safeDelta = if (delta.isFinite()) {
-            delta.coerceIn(-MAX_CURSOR_DELTA, MAX_CURSOR_DELTA)
+        val fallbackHandle = if (initialHandle > 0.0f) {
+            initialHandle
         } else {
-            0.0f
+            MIN_SCALE_HANDLE_LENGTH * HANDLE_DISTANCE
         }
-        val factor = (1.0f + safeDelta * SMALL_SIZE_DELTA_SCALE).coerceIn(minFactor, maxFactor)
-        return if (factor.isFinite() && factor > 0.0f) factor else minFactor
+        if (initialHandle <= 0.0f || abs(ray.direction.dot(axisVector)) > PLANE_AXIS_PARALLEL) {
+            return fallbackHandle
+        }
+        return closestAxisScalar(ray, center, axisVector)
+    }
+
+    /** Returns the axis coordinate closest to the cursor ray, limiting the ray to interaction reach. */
+    private fun closestAxisScalar(
+        ray: ScalingCursorRay,
+        center: Vector3f,
+        axisVector: Vector3f
+    ): Float? {
+        return TransformMath.closestAxisScalar(
+            ray.origin,
+            ray.direction,
+            center,
+            axisVector,
+            REACH.toFloat()
+        )
     }
 
     @EventHandler
     fun onScroll(event: PlayerItemHeldEvent) {
-        val tool = RebarItem.fromStack(
-            event.player.inventory.getItem(event.previousSlot),
-            ScaleTool::class.java
-        ) ?: return
         clear(event.player.uniqueId)
-        if (!event.player.isSneaking) return
-        event.isCancelled = true
-        tool.toggleMode()
-        event.player.sendHumanizedActionBar(ModeLore.option(tool.currentMode()))
     }
 
     @EventHandler
@@ -1327,7 +1073,13 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
         if (event.slot != event.player.inventory.heldItemSlot) return
         val previous = RebarItem.fromStack(event.oldItemStack, ScaleTool::class.java) ?: return
         val current = RebarItem.fromStack(event.newItemStack, ScaleTool::class.java)
-        if (current == null || current.currentMode() != previous.currentMode()) clear(event.player.uniqueId)
+        if (current == null) {
+            clear(event.player.uniqueId)
+        } else if (current.currentMode() != previous.currentMode()) {
+            sessions[event.player.uniqueId]?.let { if (it.active != null) stopActive(it) }
+            updatePlayer(event.player)
+            event.player.sendModeActionBar(current.currentMode())
+        }
     }
 
     @EventHandler
@@ -1358,30 +1110,17 @@ class ScalingManager(private val plugin: JavaPlugin) : Listener {
 
     companion object {
         private const val REACH = 5.0
-        private val MAX_CURSOR_DELTA = REACH.toFloat()
         private const val PLANE_AXIS_PARALLEL = 0.95f
         private const val MIN_SCREEN_AXIS = 0.02f
         private const val FALLBACK_SPEED = 4.0f
-        private const val SMALL_SIZE_FALLBACK_SPEED = 1.0f
-        private const val RAY_PLANE_EPSILON = 0.05f
         private const val AXIS_HIT_RADIUS = 0.12f
-        private const val DEFAULT_BRIGHTNESS = 5
+        private const val DEFAULT_BRIGHTNESS = 4
         private const val HOVER_BRIGHTNESS = 10
         private const val ACTIVE_BRIGHTNESS = 15
         private const val OCCLUDER_STEP = 0.1f
         private const val UPDATE_PERIOD_TICKS = 2L
-        private const val GRID_VISUAL_RADIUS = 2
-        private const val MIN_AXIS_LENGTH = 0.35f
-        private const val MAX_AXIS_LENGTH = 1.2f
-        private const val HANDLE_EPSILON = 0.0001f
-        private const val CURSOR_EPSILON = 0.0001f
-        private const val SMALL_SIZE_SCALE = 0.05f
-        private const val SMALL_SIZE_DELTA_SCALE = 0.1f
-        private const val MIN_FACTOR = 0.0001f
-        private const val MAX_FACTOR = 10000.0f
-        private const val HANDLE_SEARCH_ITERATIONS = 24
-        private const val MIN_SCALE = 0.01f
-        private const val MAX_SCALE = 100.0f
+        private const val MIN_SCALE = TransformMath.MIN_SCALE
+        private const val MAX_SCALE = TransformMath.MAX_SCALE
         private const val READBACK_EPSILON = 0.001f
         private const val TRANSFORM_EPSILON = 0.0001f
         private const val LOCATION_EPSILON_SQUARED = 0.000001

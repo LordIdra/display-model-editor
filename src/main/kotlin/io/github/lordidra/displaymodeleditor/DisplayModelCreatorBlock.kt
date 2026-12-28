@@ -22,6 +22,7 @@ import io.github.pylonmc.rebar.util.gui.GuiItems
 import io.github.pylonmc.rebar.util.position.position
 import io.github.pylonmc.rebar.waila.WailaDisplay
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentLike
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
 import org.bukkit.Material
@@ -248,15 +249,15 @@ class DisplayModelCreatorBlock : RebarBlock, GuiRebarBlock, InteractRebarBlockHa
             return ItemStackBuilder.of(Material.BOOK)
                 .name(Component.translatable("displaymodeleditor.gui.info"))
                 .lore(
-                    loreLine("item", entities.count { it is ItemDisplay }),
-                    loreLine("block", entities.count { it is BlockDisplay }),
-                    loreLine("text", entities.count { it is TextDisplay })
+                    loreLine("item", Component.text(entities.count { it is ItemDisplay })),
+                    loreLine("block", Component.text(entities.count { it is BlockDisplay })),
+                    loreLine("text", Component.text(entities.count { it is TextDisplay }))
                 )
         }
 
         override fun handleClick(clickType: ClickType, player: Player, click: Click) = Unit
 
-        private fun loreLine(type: String, count: Int): Component = Component.translatable(
+        private fun loreLine(type: String, count: ComponentLike): Component = Component.translatable(
             "displaymodeleditor.lore.info.$type",
             RebarArgument.of("count", count)
         )

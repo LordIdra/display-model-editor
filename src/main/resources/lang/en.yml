@@ -57,6 +57,9 @@ gui:
   billboard: "Billboard"
   background_color: "Background color"
   grid_size: "Grid size"
+  custom_grid_size: "Custom"
+  grid_size_invalid: "Grid size must be a positive number"
+  clear: "Clear"
   display_models: "Display models"
   previous_page: "Previous page"
   next_page: "Next page"
@@ -81,14 +84,14 @@ lore:
     item: "<arrow> <attr>Item displays:</attr> %count%"
     block: "<arrow> <attr>Block displays:</attr> %count%"
     text: "<arrow> <attr>Text displays:</attr> %count%"
-  option: "<diamond:#999999> <#999999>%option%</#999999>"
-  option_selected: "<diamond:#999999> <white><bold>%option%</bold></white>"
+  option: '<dark_gray>></dark_gray> <#999999>%option%</#999999> <dark_gray>\<</dark_gray>'
+  option_selected: '<aqua>></aqua> <white><bold>%option%</bold></white> <aqua>\<</aqua>'
   tunnel:
-    native: "<arrow> <insn>Middle click</insn> to tunnel where supported"
-    sneak: "<arrow> <insn>Sneak right click</insn> to tunnel repeatedly"
+    native: "<arrow> <insn>Middle click</insn> to look through a display"
   create:
     description: "<arrow> Create item, block, and text displays"
     place: "<arrow> <insn>Right click</insn> to place"
+    duplicate: "<arrow> <insn>Sneak right click</insn> to duplicate"
     cycle: "<arrow> <insn>Sneak scroll</insn> to cycle"
   material:
     description: "<arrow> Change the selected display's material"
@@ -98,35 +101,37 @@ lore:
     edit: "<arrow> <insn>Right click</insn> to edit text"
   translate:
     description: "<arrow> Move displays along an axis"
+    select: "<arrow> <insn>Right click</insn> a display to select it"
     start: "<arrow> <insn>Right click</insn> an axis to start translating"
     stop: "<arrow> <insn>Right click</insn> again to stop"
-    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
+    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local mode"
   scale:
     description: "<arrow> Scale displays along an axis"
+    select: "<arrow> <insn>Right click</insn> a display to select it"
     start: "<arrow> <insn>Right click</insn> an axis to start scaling"
     stop: "<arrow> <insn>Right click</insn> again to stop"
-    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
+    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local mode"
   delete:
-    description: "<arrow> Delete the selected display"
-    right: "<arrow> <insn>Right click</insn> to delete"
-    left: "<arrow> <insn>Left click</insn> to clear the selection"
+    description: "<arrow> Delete the selected display (right click twice)"
+    right: "<arrow> <insn>Right click again</insn> to confirm"
+    left: "<arrow> <insn>Left click or scroll off</insn> to cancel"
   rotate:
     description: "<arrow> Rotate displays around an axis"
+    select: "<arrow> <insn>Right click</insn> a display to select it"
     start: "<arrow> <insn>Right click</insn> an axis to start rotating"
     stop: "<arrow> <insn>Right click</insn> again to stop"
-    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local"
+    cycle: "<arrow> <insn>Sneak scroll</insn> to toggle global/local mode"
   grid:
-    description: "<arrow> Toggle grid snapping and change the grid size"
-    toggle: "<arrow> <insn>Left click</insn> to toggle grid snapping"
+    description: "<arrow> Change the grid size"
     size: "<arrow> <insn>Right click</insn> to change the grid size"
   label:
     description: "<arrow> Edit display labels"
-    edit: "<arrow> <insn>Right click</insn> to edit the label"
-    clear: "<arrow> <insn>Left click</insn> to clear the label"
+    edit: "<arrow> <insn>Right click</insn> to edit a display's label"
+    clear: "<arrow> <insn>Left click</insn> to clear a display's label"
   brightness:
     description: "<arrow> Change display brightness"
-    edit: "<arrow> <insn>Right click</insn> to edit the brightness"
-    clear: "<arrow> <insn>Left click</insn> to reset the brightness"
+    edit: "<arrow> <insn>Right click</insn> to edit a display's brightness"
+    clear: "<arrow> <insn>Left click</insn> to reset a display's brightness"
   glow:
     description: "<arrow> Change the display glow color"
     pick: "<arrow> <insn>Right click</insn> to choose a glow color"
@@ -134,7 +139,7 @@ lore:
     description: "<arrow> Change how the display faces players"
     cycle: "<arrow> <insn>Right click</insn> to cycle billboard mode"
   alignment:
-    description: "<arrow> Change the text alignment"
+    description: "<arrow> Change the text alignment of a text display"
     cycle: "<arrow> <insn>Click</insn> to cycle alignment"
   billboard:
     description: "<arrow> Change how the text faces players"
@@ -193,8 +198,6 @@ action_bar:
   grid_enabled: "Grid enabled"
   grid_disabled: "Grid disabled"
   grid_size: "Grid size: %size%"
-  scale_size: "Size: %size% | Axis scale: %scale%"
-  delete_success: "Display deleted"
   delete_failure: "Could not delete this display"
 
 guide:

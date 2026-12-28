@@ -30,11 +30,16 @@ object ModeLore {
         descriptionKey: String,
         instructionKeys: List<String> = emptyList(),
         options: List<Component> = emptyList(),
-        selected: Component = Component.empty()
+        selected: Component = Component.empty(),
+        cyclic: Boolean = true
     ): List<Component> = buildList {
         add(Component.translatable(descriptionKey))
         instructionKeys.forEach { add(Component.translatable(it)) }
         for (option in options) {
+            if (!cyclic) {
+                add(option)
+                continue
+            }
             val key = if (option == selected) {
                 "displaymodeleditor.lore.option_selected"
             } else {

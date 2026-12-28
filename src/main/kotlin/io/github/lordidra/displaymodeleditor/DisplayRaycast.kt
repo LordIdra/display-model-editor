@@ -27,7 +27,7 @@ object DisplayRaycast {
 
     @JvmStatic
     @JvmOverloads
-    fun raycast(player: Player, maxDistance: Double = 5.0): Hit? {
+    fun raycast(player: Player, maxDistance: Double = 5.0, includeTunneled: Boolean = false): Hit? {
         val eye = player.eyeLocation
         val direction = eye.direction
         if (maxDistance < 0.0 || direction.lengthSquared() == 0.0) return null
@@ -42,11 +42,20 @@ object DisplayRaycast {
         val blockHit = blockResult?.hitBlock?.let { block ->
             Hit(blockResult.hitPosition, blockResult.hitBlockFace?.direction, block, null)
         }
-        val displayHit = raycastDisplays(player.world, eye, direction, maxDistance)
+        val displayHit = raycastDisplays(player.world, eye, direction, maxDistance, includeTunneled)
         val start = eye.toVector()
 
         return listOfNotNull(blockHit, displayHit)
             .minByOrNull { it.position.distanceSquared(start) }
+    }
+
+    /** Uses normal selection first, then includes a tunneled display only when no normal display is hit. */
+    @JvmStatic
+    @JvmOverloads
+    fun raycastForEdit(player: Player, maxDistance: Double = 5.0): Hit? {
+        val normal = raycast(player, maxDistance)
+        if (normal?.display != null) return normal
+        return raycast(player, maxDistance, includeTunneled = true)
     }
 
     @JvmStatic
@@ -63,21 +72,35 @@ object DisplayRaycast {
     }
 
     @JvmStatic
-    fun raycastDisplays(world: World, start: Location, direction: Vector, maxDistance: Double): Hit? {
+    fun raycastDisplays(
+        world: World,
+        start: Location,
+        direction: Vector,
+        maxDistance: Double,
+        includeTunneled: Boolean = false
+    ): Hit? {
         if (maxDistance < 0.0 || direction.lengthSquared() == 0.0) return null
 
         val startVector = start.toVector()
         return world.entities
             .filterIsInstance<Display>()
-            .filter { TEMPORARY_TAG !in it.scoreboardTags && TUNNELING_TAG !in it.scoreboardTags }
-            .mapNotNull { raycastDisplay(it, startVector, direction, maxDistance) }
+            .filter { TEMPORARY_TAG !in it.scoreboardTags && (includeTunneled || TUNNELING_TAG !in it.scoreboardTags) }
+            .mapNotNull { raycastDisplay(it, startVector, direction, maxDistance, includeTunneled) }
             .minByOrNull { it.position.distanceSquared(startVector) }
     }
 
     @JvmStatic
-    fun raycastDisplay(display: Display, start: Vector, direction: Vector, maxDistance: Double): Hit? {
+    fun raycastDisplay(
+        display: Display,
+        start: Vector,
+        direction: Vector,
+        maxDistance: Double,
+        includeTunneled: Boolean = false
+    ): Hit? {
         if (maxDistance < 0.0 || direction.lengthSquared() == 0.0) return null
-        if (TEMPORARY_TAG in display.scoreboardTags || TUNNELING_TAG in display.scoreboardTags) return null
+        if (TEMPORARY_TAG in display.scoreboardTags ||
+            (!includeTunneled && TUNNELING_TAG in display.scoreboardTags)
+        ) return null
 
         val worldDirection = direction.clone().normalize()
         val matrix = transformationMatrix(display)

@@ -8,80 +8,67 @@ public class JavaDisplayModelSourceRenderer : DisplayModelSourceRenderer {
         DisplayModelContract.validate(snapshot)
         require(version > 0) { "Model version must be positive" }
         val source = buildString {
-            snapshot.displays.forEachIndexed { index, display ->
-                val variable = "display_${index + 1}"
-                val entity = when (display) {
-                    is ItemDisplaySnapshot -> "org.bukkit.entity.ItemDisplay"
-                    is BlockDisplaySnapshot -> "org.bukkit.entity.BlockDisplay"
-                    is TextDisplaySnapshot -> "org.bukkit.entity.TextDisplay"
+            append(DisplaySourceSupport.originAssignment(language))
+            snapshot.displays.forEach { display ->
+                append("addEntity(").append(DisplayModelSourceStrings.java(display.holderKey)).append(", ")
+                when (display) {
+                    is ItemDisplaySnapshot -> append("new ItemDisplayBuilder()\n")
+                    is BlockDisplaySnapshot -> append("new BlockDisplayBuilder()\n")
+                    is TextDisplaySnapshot -> append("new TextDisplayBuilder()\n")
                 }
-                val builder = when (display) {
-                    is ItemDisplaySnapshot -> "io.github.pylonmc.rebar.entity.display.ItemDisplayBuilder"
-                    is BlockDisplaySnapshot -> "io.github.pylonmc.rebar.entity.display.BlockDisplayBuilder"
-                    is TextDisplaySnapshot -> "io.github.pylonmc.rebar.entity.display.TextDisplayBuilder"
-                }
-                append(entity).append(' ').append(variable).append(" = new ").append(builder).append("()\n")
-                append("    .persistent(true)\n")
-                append("    .build(origin);\n")
                 when (display) {
                     is ItemDisplaySnapshot -> {
-                        append(variable).append(".setItemStack(org.bukkit.inventory.ItemStack.of(org.bukkit.Material.valueOf(")
-                            .append(DisplayModelSourceStrings.java(display.material)).append(")));\n")
-                        append(variable).append(".setItemDisplayTransform(")
-                            .append("org.bukkit.entity.ItemDisplay.ItemDisplayTransform.")
-                            .append(display.itemDisplayTransform.name).append(");\n")
+                        if (display.material != "STONE") {
+                            append(".material(").append(DisplaySourceSupport.material(display.material)).append(")\n")
+                        }
+                        if (display.itemDisplayTransform != DisplayItemTransform.NONE &&
+                            display.itemDisplayTransform != DisplayItemTransform.FIXED
+                        ) {
+                            append(".itemDisplayTransform(ItemDisplay.ItemDisplayTransform.")
+                                .append(display.itemDisplayTransform.name).append(")\n")
+                        }
                     }
                     is BlockDisplaySnapshot -> {
-                        append(variable).append(".setBlock(org.bukkit.Material.valueOf(")
-                            .append(DisplayModelSourceStrings.java(display.material))
-                            .append(").createBlockData());\n")
+                        if (display.material != "STONE") {
+                            append(".material(").append(DisplaySourceSupport.material(display.material)).append(")\n")
+                        }
                     }
                     is TextDisplaySnapshot -> {
-                        append(variable).append(".text(net.kyori.adventure.text.Component.text(")
-                            .append(DisplayModelSourceStrings.java(display.text)).append("));\n")
-                        append(variable).append(".setAlignment(org.bukkit.entity.TextDisplay.TextAlignment.")
-                            .append(display.alignment.name).append(");\n")
-                        append(variable).append(".setBackgroundColor(")
-                            .append(color(display.backgroundColor)).append(");\n")
+                        if (display.text.isNotEmpty()) {
+                            append(".text(Component.text(")
+                                .append(DisplayModelSourceStrings.java(display.text)).append("))\n")
+                        }
+                        if (display.alignment != DisplayTextAlignment.CENTER) {
+                            append(".alignment(TextDisplay.TextAlignment.")
+                                .append(display.alignment.name).append(")\n")
+                        }
+                        display.backgroundColor?.let {
+                            append(".backgroundColor(").append(DisplaySourceSupport.color(it)).append(")\n")
+                        }
                     }
                 }
-                appendTransformation(variable, display.transformation)
-                append(variable).append(".setBillboard(org.bukkit.entity.Display.Billboard.")
-                    .append(display.billboard.name).append(");\n")
-                val brightness = display.brightness
-                if (brightness == null) {
-                    append(variable).append(".setBrightness(null);\n")
-                } else {
-                    append(variable).append(".setBrightness(new org.bukkit.entity.Display.Brightness(")
-                        .append(brightness.blockLight).append(", ").append(brightness.skyLight).append("));\n")
+                val transformation = DisplaySourceSupport.transformation(display, language)
+                if (transformation.isNotEmpty()) {
+                    append(".transformation(\n        ")
+                    append(transformation.trimEnd().replace("\n", "\n        "))
+                    append("\n    )\n")
                 }
-                append(variable).append(".setGlowColorOverride(").append(color(display.glowColor)).append(");\n")
-                append(variable).append(".setGlowing(").append(display.glowColor != null).append(");\n")
-                append("holder.addEntity(").append(DisplayModelSourceStrings.java(display.holderKey))
-                    .append(", ").append(variable).append(");\n")
+                display.brightness?.let {
+                    append(".brightness(").append(DisplaySourceSupport.brightness(it)).append(")\n")
+                }
+                display.glowColor?.let {
+                    append(".glow(").append(DisplaySourceSupport.color(it)).append(")\n")
+                }
+                if (display.billboard != DisplayBillboard.FIXED && display !is BlockDisplaySnapshot) {
+                    append(".billboard(Display.Billboard.").append(display.billboard.name).append(")\n")
+                }
+                append(".build(origin)")
+                if (display is BlockDisplaySnapshot && display.billboard != DisplayBillboard.FIXED) {
+                    append(".setBillboard(Display.Billboard.").append(display.billboard.name).append(")")
+                }
+                append(");\n")
             }
         }
-        return DisplayModelSourceCodec.embed(source, snapshot)
+        return DisplayModelSourceCodec.embed(DisplaySourceSupport.indentChain(source), snapshot)
     }
-
-    private fun StringBuilder.appendTransformation(variable: String, transformation: TransformationSnapshot) {
-        val translation = transformation.translation
-        val leftRotation = transformation.leftRotation
-        val scale = transformation.scale
-        val rightRotation = transformation.rightRotation
-        append(variable).append(".setTransformation(new org.bukkit.util.Transformation(\n")
-        append("    new org.joml.Vector3f(").append(float(translation.x)).append(", ").append(float(translation.y))
-            .append(", ").append(float(translation.z)).append("),\n")
-        append("    new org.joml.Quaternionf(").append(quaternion(leftRotation)).append("),\n")
-        append("    new org.joml.Vector3f(").append(float(scale.x)).append(", ").append(float(scale.y))
-            .append(", ").append(float(scale.z)).append("),\n")
-        append("    new org.joml.Quaternionf(").append(quaternion(rightRotation)).append(")));\n")
-    }
-
-    private fun quaternion(value: QuaternionSnapshot): String =
-        float(value.x) + ", " + float(value.y) + ", " + float(value.z) + ", " + float(value.w)
-
-    private fun color(value: Int?): String = value?.let { "org.bukkit.Color.fromRGB($it)" } ?: "null"
-
-    private fun float(value: Float): String = value.toString() + "f"
 }

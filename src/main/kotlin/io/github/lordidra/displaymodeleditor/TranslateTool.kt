@@ -17,7 +17,7 @@ enum class TranslationMode {
 class TranslateTool(stack: ItemStack) : DisplayEditTool(stack) {
     private var mode: TranslationMode
         get() = stack.persistentDataContainer.get(MODE_KEY, PersistentDataType.STRING)
-            ?.let(TranslationMode::valueOf) ?: TranslationMode.LOCAL
+            ?.let(TranslationMode::valueOf) ?: TranslationMode.GLOBAL
         set(value) {
             stack.editPersistentDataContainer {
                 it.set(MODE_KEY, PersistentDataType.STRING, value.name)
@@ -57,9 +57,10 @@ class TranslateTool(stack: ItemStack) : DisplayEditTool(stack) {
     companion object {
         private val MODE_KEY by lazy { Keys.key("translation_mode") }
 
-        fun lore(mode: TranslationMode = TranslationMode.LOCAL): List<Component> = ModeLore.ofComponents(
+        fun lore(mode: TranslationMode = TranslationMode.GLOBAL): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.translate.description",
             listOf(
+                "displaymodeleditor.lore.translate.select",
                 "displaymodeleditor.lore.translate.start",
                 "displaymodeleditor.lore.translate.stop",
                 "displaymodeleditor.lore.translate.cycle"

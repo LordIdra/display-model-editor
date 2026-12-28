@@ -55,6 +55,7 @@ class RotateTool(stack: ItemStack) : DisplayEditTool(stack) {
         fun lore(mode: TranslationMode = TranslationMode.GLOBAL): List<Component> = ModeLore.ofComponents(
             "displaymodeleditor.lore.rotate.description",
             listOf(
+                "displaymodeleditor.lore.rotate.select",
                 "displaymodeleditor.lore.rotate.start",
                 "displaymodeleditor.lore.rotate.stop",
                 "displaymodeleditor.lore.rotate.cycle"

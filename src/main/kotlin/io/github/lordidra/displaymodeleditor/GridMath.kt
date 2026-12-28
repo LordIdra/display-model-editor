@@ -5,7 +5,6 @@ import org.bukkit.Location
 import org.bukkit.World
 import org.joml.Matrix4f
 import org.joml.Vector3f
-import kotlin.math.round
 
 object GridMath {
 
@@ -26,9 +25,16 @@ object GridMath {
 
         init {
             require(originValue.isFinite()) { "Grid origin must be finite" }
-            xValue = normalized(Vector3f(xAxis))
-            yValue = normalized(Vector3f(yAxis))
-            zValue = normalized(Vector3f(zAxis))
+            xValue = if (orthonormal) normalized(Vector3f(xAxis)) else Vector3f(xAxis)
+            yValue = if (orthonormal) normalized(Vector3f(yAxis)) else Vector3f(yAxis)
+            zValue = if (orthonormal) normalized(Vector3f(zAxis)) else Vector3f(zAxis)
+            require(xValue.isFinite() && yValue.isFinite() && zValue.isFinite()) {
+                "Grid basis axes must be finite"
+            }
+            require(xValue.lengthSquared() > AXIS_EPSILON &&
+                yValue.lengthSquared() > AXIS_EPSILON &&
+                zValue.lengthSquared() > AXIS_EPSILON
+            ) { "Grid basis axes must be non-zero" }
             if (orthonormal) {
                 require(absDot(xValue, yValue) < BASIS_EPSILON &&
                     absDot(xValue, zValue) < BASIS_EPSILON &&
@@ -106,7 +112,7 @@ object GridMath {
         )
     }
 
-    /** Captures normalized, non-orthogonal matrix columns without changing their directions. */
+    /** Captures non-orthogonal matrix columns without changing their directions or scale. */
     @JvmStatic
     fun rawLocalFrame(origin: Location, basis: Matrix4f): GridFrame {
         val world = requireNotNull(origin.world) { "Grid origin must have a world" }
@@ -124,7 +130,7 @@ object GridMath {
     fun snapScalar(value: Float, size: Float): Float {
         require(value.isFinite()) { "Grid value must be finite" }
         require(size.isFinite() && size > 0.0f) { "Grid size must be positive and finite" }
-        return (round(value.toDouble() / size.toDouble()) * size.toDouble()).toFloat()
+        return TransformMath.snapScalar(value, size)
     }
 
     /** Snaps one frame-space component of a world point and returns a world point. */
@@ -158,16 +164,7 @@ object GridMath {
     /** Snaps valid nonzero scales to a nonzero same-sign grid value; invalid input is returned unchanged. */
     @JvmStatic
     fun snapScale(component: Float, size: Float): Float {
-        if (!component.isFinite() || component == 0.0f || !size.isFinite() || size <= 0.0f) {
-            return component
-        }
-        val snapped = snapScalar(component, size)
-        val sameSign = (snapped < 0.0f) == (component < 0.0f)
-        if (snapped.isFinite() && snapped != 0.0f && sameSign) return snapped
-        if (!snapped.isFinite()) {
-            return if (component < 0.0f) -Float.MAX_VALUE else Float.MAX_VALUE
-        }
-        return if (component < 0.0f) -size else size
+        return TransformMath.snapScale(component, size)
     }
 
     private fun invertedBasis(x: Vector3f, y: Vector3f, z: Vector3f): Matrix4f {

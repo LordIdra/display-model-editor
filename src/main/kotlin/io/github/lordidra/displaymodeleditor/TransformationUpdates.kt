@@ -4,6 +4,8 @@ import org.bukkit.Location
 import org.bukkit.entity.Display
 import org.bukkit.util.Transformation
 import org.joml.Matrix4f
+import org.joml.Quaternionf
+import org.joml.Vector3f
 import kotlin.math.abs
 
 object TransformationUpdates {
@@ -50,6 +52,20 @@ object TransformationUpdates {
         return true
     }
 
+    @JvmStatic
+    fun copyTransformation(transformation: Transformation): Transformation = Transformation(
+        Vector3f(transformation.translation),
+        Quaternionf(transformation.leftRotation),
+        Vector3f(transformation.scale),
+        Quaternionf(transformation.rightRotation)
+    )
+
+    /** Restores a transformation immediately, without client-side interpolation. */
+    @JvmStatic
+    fun restore(display: Display, origin: Location, transformation: Transformation) {
+        writeTransformation(display, origin, copyTransformation(transformation), interpolate = false)
+    }
+
     private fun writeTransformation(
         display: Display,
         origin: Location,
@@ -57,12 +73,23 @@ object TransformationUpdates {
         interpolate: Boolean
     ) {
         teleportIfNeeded(display, origin)
-        if (display.transformation == transformation) return
+        val adjusted = if (interpolate) {
+            val current = display.transformation
+            Transformation(
+                Vector3f(transformation.translation),
+                TransformMath.continuousQuaternion(current.leftRotation, transformation.leftRotation),
+                Vector3f(transformation.scale),
+                TransformMath.continuousQuaternion(current.rightRotation, transformation.rightRotation)
+            )
+        } else {
+            transformation
+        }
+        if (display.transformation == adjusted) return
         if (interpolate) {
             display.interpolationDelay = INTERPOLATION_DELAY_TICKS
             display.interpolationDuration = INTERPOLATION_DURATION_TICKS
         }
-        display.transformation = transformation
+        display.transformation = adjusted
     }
 
     private fun teleportIfNeeded(display: Display, origin: Location) {

@@ -2,7 +2,9 @@ package io.github.lordidra.displaymodeleditor
 
 import io.github.pylonmc.rebar.i18n.RebarArgument
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.entity.Player
+import java.util.Locale
 import java.util.UUID
 
 private val explicitActionBarUntil = mutableMapOf<UUID, Long>()
@@ -30,6 +32,16 @@ fun Player.sendHumanizedActionBar(component: Component) {
     explicitActionBarUntil[uniqueId] = System.currentTimeMillis() + EXPLICIT_ACTION_BAR_MILLIS
     sendActionBar(component)
 }
+
+internal fun Player.sendModeActionBar(mode: TranslationMode) {
+    val color = if (mode == TranslationMode.LOCAL) NamedTextColor.RED else NamedTextColor.GREEN
+    sendHumanizedActionBar(
+        Component.text("Mode: ").append(Component.text(mode.name.lowercase(), color))
+    )
+}
+
+internal fun yellowNumber(value: Float, suffix: String = ""): Component =
+    Component.text(String.format(Locale.ROOT, "%.2f%s", value, suffix), NamedTextColor.YELLOW)
 
 internal fun Player.sendPersistentActionBar(component: Component) {
     persistentActionBars[uniqueId] = component

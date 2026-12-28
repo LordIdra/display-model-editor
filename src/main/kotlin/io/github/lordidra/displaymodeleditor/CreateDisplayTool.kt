@@ -47,7 +47,13 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
         event.setUseItemInHand(Event.Result.DENY)
         event.setUseInteractedBlock(Event.Result.DENY)
 
-        if (event.player.isSneaking) return
+        if (event.player.isSneaking) {
+            val hit = DisplayRaycast.raycast(event.player) ?: return
+            val source = hit.display ?: return
+            val holder = findHolder(hit)
+            DisplayDuplicator.duplicate(source, holder)
+            return
+        }
 
         val hit = DisplayRaycast.raycast(event.player) ?: return
         val holder = findHolder(hit) ?: return
@@ -82,16 +88,36 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
     fun placementLocation(player: Player, hit: DisplayRaycast.Hit): Location {
         val normal = placementNormal(player, hit)
         val extents = displayType.halfExtents
+        val scale = DisplayDefaults.scale(displayType)
         val supportRadius = (extents.x * abs(normal.x) + extents.y * abs(normal.y) + extents.z * abs(normal.z)) *
-            DisplayFactory.DISPLAY_SCALE
+            scale
         val center = displayType.boundsCenter
-        return placementAnchor(player, hit)
+        val visibleCenter = placementAnchor(player, hit)
             .add(normal.x * supportRadius, normal.y * supportRadius, normal.z * supportRadius)
+        return snapPlacementLocation(player, visibleCenter)
             .subtract(
-                center.x * DisplayFactory.DISPLAY_SCALE.toDouble(),
-                center.y * DisplayFactory.DISPLAY_SCALE.toDouble(),
-                center.z * DisplayFactory.DISPLAY_SCALE.toDouble()
+                center.x * scale.toDouble(),
+                center.y * scale.toDouble(),
+                center.z * scale.toDouble()
             )
+    }
+
+    private fun snapPlacementLocation(player: Player, location: Location): Location {
+        val settings = DisplayModelEditor.gridManager.settings(player)
+        if (!settings.enabled || !settings.size.isFinite() || settings.size <= 0.0f) return location
+
+        val frame = GridMath.globalFrame(player.world)
+        if (frame.world != player.world) return location
+
+        val worldPoint = Vector3f(location.x.toFloat(), location.y.toFloat(), location.z.toFloat())
+        if (!worldPoint.isFinite()) return location
+        val snapped = GridMath.snapTranslation(frame, worldPoint, settings.size)
+        return Location(
+            player.world,
+            snapped.x.toDouble(),
+            snapped.y.toDouble(),
+            snapped.z.toDouble()
+        )
     }
 
     private fun createDisplay(player: Player, hit: DisplayRaycast.Hit, holder: DisplayModelCreatorBlock): Display =
@@ -158,6 +184,10 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
                     removeIndicator(player)
                     continue
                 }
+                if (player.isSneaking) {
+                    removeIndicator(player)
+                    continue
+                }
                 val hit = DisplayRaycast.raycast(player)
                 val holder = if (hit != null) tool.findHolder(hit) else null
                 if (hit == null || holder == null) {
@@ -192,18 +222,6 @@ class CreateDisplayTool(stack: ItemStack) : RebarItem(stack), InteractRebarItemH
         @EventHandler
         fun onScroll(event: PlayerItemHeldEvent) {
             removeIndicator(event.player)
-            if (!event.player.isSneaking) return
-            val tool = RebarItem.fromStack(
-                event.player.inventory.getItem(event.previousSlot),
-                CreateDisplayTool::class.java
-            ) ?: return
-            val direction = when (event.newSlot - event.previousSlot) {
-                1, -8 -> 1
-                -1, 8 -> -1
-                else -> return
-            }
-            event.isCancelled = true
-            tool.cycleDisplayType(direction, event.player)
         }
 
         @EventHandler

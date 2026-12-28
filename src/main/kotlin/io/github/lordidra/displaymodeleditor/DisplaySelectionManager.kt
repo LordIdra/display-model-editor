@@ -118,6 +118,20 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         }
 
         for (player in plugin.server.onlinePlayers) {
+            val createTool = RebarItem.fromStack(
+                player.inventory.itemInMainHand,
+                CreateDisplayTool::class.java
+            )
+            val cloneTarget = if (createTool != null && player.isSneaking) {
+                DisplayRaycast.raycast(player)?.display
+            } else {
+                null
+            }
+            if (cloneTarget != null) {
+                updateHoverLabel(player, null, cloneTarget)
+                updateOutline(player, cloneTarget, createHighlight = true)
+                continue
+            }
             val tool = editTool(player)
             val display = if (tool == null) null else DisplayRaycast.raycast(player)?.display
             updateHoverLabel(player, tool, display)
@@ -193,9 +207,10 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
     private fun updateOutline(
         player: Player,
         display: Display,
-        tool: DisplayEditTool? = editTool(player)
+        tool: DisplayEditTool? = editTool(player),
+        createHighlight: Boolean = false
     ) {
-        if (tool == null || display.world != player.world || DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) {
+        if ((tool == null && !createHighlight) || display.world != player.world || DisplayRaycast.TEMPORARY_TAG in display.scoreboardTags) {
             clearOutline(player.uniqueId)
             return
         }
@@ -209,9 +224,10 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         val bounds = DisplayRaycast.bounds(display)
         val edges = outlineEdges(bounds)
         val corners = outlineCorners(bounds)
-        val thickness = outlineThickness(matrix, bounds)
-        val compatible = tool.canEdit(display)
-        val toolKey = tool.key.toString()
+        val thickness = outlineThickness(matrix, bounds) * 0.5f
+        val displayRotation = TransformMath.rotationFromMatrix(matrix)
+        val compatible = if (createHighlight) true else tool!!.canEdit(display)
+        val toolKey = if (createHighlight) "create_display" else tool!!.key.toString()
         val current = outlines[player.uniqueId]
         if (current == null ||
             current.targetId != display.uniqueId ||
@@ -238,7 +254,14 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
             if (index < edges.size) {
                 updateEdge(itemDisplay, display, matrix, edges[index], thickness)
             } else {
-                updateCorner(itemDisplay, display, matrix, corners[index - edges.size], thickness * 1.6f)
+                updateCorner(
+                    itemDisplay,
+                    display,
+                    matrix,
+                    displayRotation,
+                    corners[index - edges.size],
+                    thickness * 1.6f
+                )
             }
         }
     }
@@ -253,33 +276,48 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         return itemDisplay
     }
 
-    private fun updateEdge(itemDisplay: ItemDisplay, display: Display, matrix: Matrix4f, edge: Edge, thickness: Float) {
+    private fun updateEdge(
+        itemDisplay: ItemDisplay,
+        display: Display,
+        matrix: Matrix4f,
+        edge: Edge,
+        thickness: Float
+    ) {
         val center = Vector3f(edge.start).add(edge.end).mul(0.5f).mulPosition(matrix)
-        val direction = Vector3f(edge.end).sub(edge.start).mulDirection(matrix)
+        val localDirection = Vector3f(edge.end).sub(edge.start)
+        val direction = Vector3f(localDirection).mulDirection(matrix)
         val length = direction.length()
         if (length == 0.0f || !length.isFinite()) return
 
-        val rotation = Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction.normalize())
+        val alignment = TransformMath.rotationFromMatrixAndLocalDirection(matrix, localDirection)
+            ?: Quaternionf().rotationTo(Vector3f(0.0f, 1.0f, 0.0f), direction.normalize())
         TransformationUpdates.writeDisplay(
             itemDisplay,
             display.location,
             Transformation(
                 center,
-                AxisAngle4f(rotation),
+                AxisAngle4f(alignment),
                 Vector3f(thickness, length, thickness),
                 AxisAngle4f()
             )
         )
     }
 
-    private fun updateCorner(itemDisplay: ItemDisplay, display: Display, matrix: Matrix4f, corner: Vector3f, size: Float) {
+    private fun updateCorner(
+        itemDisplay: ItemDisplay,
+        display: Display,
+        matrix: Matrix4f,
+        displayRotation: Quaternionf,
+        corner: Vector3f,
+        size: Float
+    ) {
         val center = Vector3f(corner).mulPosition(matrix)
         TransformationUpdates.writeDisplay(
             itemDisplay,
             display.location,
             Transformation(
                 center,
-                AxisAngle4f(),
+                AxisAngle4f(displayRotation),
                 Vector3f(size, size, size),
                 AxisAngle4f()
             )
@@ -343,12 +381,28 @@ class DisplaySelectionManager(private val plugin: JavaPlugin) : Listener {
         val player = event.player
         if (RebarItem.fromStack(player.inventory.itemInMainHand, DisplayEditTool::class.java) == null) return
         event.isCancelled = true
-        val display = DisplayRaycast.raycast(player)?.display ?: return
+        val display = DisplayRaycast.raycast(player, includeTunneled = true)?.display ?: return
         tunnel(player, display)
     }
 
+    fun restoreTunneledDisplay(player: Player, display: Display) {
+        val playerId = player.uniqueId
+        val originals = tunneledDisplays[playerId] ?: return
+        val original = originals.remove(display.uniqueId) ?: return
+        when (original) {
+            is OriginalState.Item -> (display as? ItemDisplay)?.setItemStack(original.itemStack)
+            is OriginalState.Block -> (display as? BlockDisplay)?.setBlock(original.blockData)
+            is OriginalState.Text -> (display as? TextDisplay)?.text(original.text)
+        }
+        display.removeScoreboardTag(DisplayRaycast.TUNNELING_TAG)
+        if (originals.isEmpty()) tunneledDisplays.remove(playerId)
+    }
+
     fun tunnel(player: Player, display: Display): Boolean {
-        if (DisplayRaycast.TUNNELING_TAG in display.scoreboardTags) return false
+        if (DisplayRaycast.TUNNELING_TAG in display.scoreboardTags) {
+            restoreTunneledDisplay(player, display)
+            return true
+        }
         val original = when (display) {
             is ItemDisplay -> OriginalState.Item(display.itemStack.clone()).also {
                 display.setItemStack(ItemStack(stainedGlass(display.itemStack.type)))
